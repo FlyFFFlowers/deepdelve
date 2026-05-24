@@ -23,7 +23,12 @@ if not exist "apps\web\.env.local" (
 )
 
 echo [2/3] Installing dependencies...
-call pnpm install --silent 2>nul
+if not exist "node_modules" (
+  call pnpm install
+  if errorlevel 1 goto :error
+) else (
+  echo Dependencies already installed.
+)
 
 echo [3/3] Starting servers...
 echo.
@@ -34,11 +39,17 @@ echo   Press Ctrl+C to stop both servers
 echo ============================================
 echo.
 
-start "API Server" cmd /c "cd /d %CD%\apps\api && npx tsx src/index.ts"
-start "Web Server" cmd /c "cd /d %CD%\apps\web && npx next dev -p 3000"
+start "API Server" cmd /k "cd /d %CD% && pnpm --filter @deepdelve/api dev"
+start "Web Server" cmd /k "cd /d %CD% && pnpm --filter web dev"
 
 echo Servers started! Opening browser...
 timeout /t 3 /nobreak >nul
 start http://localhost:3000
 
 pause >nul
+goto :eof
+
+:error
+echo.
+echo [!] Startup aborted. See the error above.
+pause

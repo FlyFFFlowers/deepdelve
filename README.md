@@ -132,10 +132,18 @@ pnpm start:web      # 仅启动前端
 ## Windows 一键启动
 
 ```bash
-start.bat           # 双击运行
+start.bat           # 双击运行（已按标准 dev 命令启动前后端）
 # 或
-.\start.ps1 -Install # 首次运行加 -Install 装依赖
+.\start.ps1         # 已装依赖时直接启动
+.\start.ps1 -Install # 首次运行可显式安装依赖后再启动
 ```
+
+说明：
+
+- `pnpm start` 是项目默认的一键启动方式
+- `start.bat` / `start.ps1` 是 Windows 便捷启动入口，内部同样会调用标准的 `pnpm --filter @deepdelve/api dev` 和 `pnpm --filter web dev`
+- 这样会保留 API 启动前的 `check-db.ts` 检查，避免直接运行 `tsx src/index.ts` 时跳过数据库健康检查
+- 首次启动如果缺少 `node_modules`，脚本会先安装依赖；`better-sqlite3` 这类原生模块第一次启动可能需要本机具备可用的编译环境
 
 ## API 接口
 

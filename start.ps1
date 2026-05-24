@@ -25,24 +25,26 @@ if (-not (Test-Path "apps\web\.env.local")) {
   "NEXT_PUBLIC_API_URL=http://localhost:3001" | Out-File -FilePath "apps\web\.env.local" -Encoding utf8
 }
 
-# Install if requested
-if ($Install) {
+# Install if requested or missing
+$needsInstall = $Install -or -not (Test-Path "node_modules")
+if ($needsInstall) {
   Write-Host "[*] Installing dependencies..." -ForegroundColor Gray
   pnpm install
+  if (-not $?) {
+    throw "Dependency installation failed"
+  }
 }
 
 # Start API
 $apiJob = Start-Job -Name "API" -ScriptBlock {
   Set-Location $using:root
-  Set-Location apps\api
-  npx tsx src/index.ts
+  pnpm --filter @deepdelve/api dev
 }
 
 # Start Web
 $webJob = Start-Job -Name "Web" -ScriptBlock {
   Set-Location $using:root
-  Set-Location apps\web
-  npx next dev -p 3000
+  pnpm --filter web dev
 }
 
 Write-Host ""
@@ -57,8 +59,8 @@ Start-Process "http://localhost:3000"
 
 try {
   while ($true) {
-    Receive-Job -Name "API" | ForEach-Object { Write-Host "[API] $_" }
-    Receive-Job -Name "Web" | ForEach-Object { Write-Host "[Web] $_" }
+    Receive-Job -Name "API" -ErrorAction SilentlyContinue 2>$null | ForEach-Object { Write-Host "[API] $_" }
+    Receive-Job -Name "Web" -ErrorAction SilentlyContinue 2>$null | ForEach-Object { Write-Host "[Web] $_" }
     Start-Sleep -Seconds 1
   }
 } finally {
