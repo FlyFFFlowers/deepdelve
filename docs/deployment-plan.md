@@ -135,11 +135,10 @@ app.use(cors({
 4. **设置环境变量**：
    ```
    PORT=3001
-   OPENAI_API_KEY=sk-xxxxx
-   LLM_BASE_URL=https://api.openai.com/v1
-   LLM_MODEL=gpt-4o-mini
+   OPENAI_API_KEY=sk-2dbaad5bef40f9fe3219f5eeb98900a202256902184ddedb
+   LLM_BASE_URL=https://bate.beeapi.ai/v1
+   LLM_MODEL=mimo-v2.5-pro
    SEARCH_ENGINE=bing
-   SEARCH_API_KEY=（如需要）
    DB_PATH=/app/data/agent.db
    UPLOAD_DIR=/app/data/uploads
    CORS_ORIGIN=https://deepdelve.vercel.app
@@ -180,11 +179,10 @@ app.use(cors({
 | 变量名 | 示例值 | 说明 |
 |---|---|---|
 | `PORT` | `3001` | 服务端口 |
-| `OPENAI_API_KEY` | `sk-xxxxx` | LLM API Key（必填） |
-| `LLM_BASE_URL` | `https://api.openai.com/v1` | LLM 接口地址 |
-| `LLM_MODEL` | `gpt-4o-mini` | 模型名称 |
+| `OPENAI_API_KEY` | `sk-2dbaad5bef...` | LLM API Key（必填） |
+| `LLM_BASE_URL` | `https://bate.beeapi.ai/v1` | LLM 接口地址 |
+| `LLM_MODEL` | `mimo-v2.5-pro` | 模型名称 |
 | `SEARCH_ENGINE` | `bing` | 搜索引擎 |
-| `SEARCH_API_KEY` | （可选） | 付费搜索引擎 Key |
 | `DB_PATH` | `/app/data/agent.db` | SQLite 数据库路径 |
 | `UPLOAD_DIR` | `/app/data/uploads` | 上传文件目录 |
 | `CORS_ORIGIN` | `https://deepdelve.vercel.app` | 允许的前端域名 |
