@@ -323,13 +323,13 @@ UPLOAD_DIR=/app/data/uploads
 前端使用：
 
 ```env
-NEXT_PUBLIC_API_URL=https://your-railway-domain
+NEXT_PUBLIC_API_URL=https://deepdelve-production.up.railway.app
 ```
 
 后端使用：
 
 ```env
-CORS_ORIGIN=https://your-vercel-domain
+CORS_ORIGIN=https://deepdelve-web.vercel.app
 ```
 
 并确认项目原有代码已经支持：
@@ -356,7 +356,7 @@ CORS_ORIGIN=https://your-vercel-domain
 - 环境变量：
 
 ```env
-NEXT_PUBLIC_API_URL=https://your-railway-domain
+NEXT_PUBLIC_API_URL=https://deepdelve-production.up.railway.app
 ```
 
 ### Railway
@@ -385,7 +385,7 @@ pnpm --filter @deepdelve/api start
 ```env
 DB_PATH=/app/data/agent.db
 UPLOAD_DIR=/app/data/uploads
-CORS_ORIGIN=https://your-vercel-domain
+CORS_ORIGIN=https://deepdelve-web.vercel.app
 ```
 
 ---
