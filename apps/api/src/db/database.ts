@@ -65,6 +65,34 @@ function initSchema(): void {
       content_text  TEXT,
       created_at    TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS task_files (
+      task_id       TEXT NOT NULL REFERENCES tasks(id),
+      file_id       TEXT NOT NULL REFERENCES files(id),
+      created_at    TEXT NOT NULL,
+      PRIMARY KEY (task_id, file_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS knowledge_chunks (
+      id            TEXT PRIMARY KEY,
+      task_id       TEXT REFERENCES tasks(id),
+      file_id       TEXT REFERENCES files(id),
+      source_type   TEXT NOT NULL,
+      source_title  TEXT NOT NULL,
+      source_url    TEXT,
+      chunk_index   INTEGER NOT NULL,
+      content       TEXT NOT NULL,
+      content_hash  TEXT NOT NULL,
+      embedding     TEXT NOT NULL,
+      metadata_json TEXT NOT NULL,
+      created_at    TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_task_id ON knowledge_chunks(task_id);
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_file_id ON knowledge_chunks(file_id);
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source_type ON knowledge_chunks(source_type);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_chunks_hash_per_task_chunk
+      ON knowledge_chunks(task_id, content_hash, chunk_index);
   `);
 }
 
