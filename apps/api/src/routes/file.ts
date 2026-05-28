@@ -3,6 +3,9 @@ import multer from "multer";
 import { v4 as uuid } from "uuid";
 import path from "node:path";
 import fs from "node:fs";
+import { buildKnowledgeChunks } from "../../../../packages/memory/src/rag.js";
+import { insertKnowledgeChunks } from "../../../../packages/memory/src/knowledge-store.js";
+import { extractFileText } from "../../../../packages/tools/src/extract-file-text.js";
 import { getDb } from "../db/database.js";
 
 const storage = multer.diskStorage({
@@ -44,11 +47,14 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
   const fileId = uuid();
   const now = new Date().toISOString();
 
-  // Read text content for supported files
   let contentText = "";
   try {
-    contentText = fs.readFileSync(req.file.path, "utf-8").slice(0, 50000);
-  } catch {
+    contentText = await extractFileText(req.file.path);
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : "Failed to extract file text",
+    });
+    return;
   }
 
   const db = getDb();
@@ -61,10 +67,26 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
     req.file.originalname,
     req.file.mimetype,
     req.file.size,
-    req.file.path,
-    contentText,
+     req.file.path,
+     contentText,
+     now,
+   );
+
+  const knowledgeChunks = await buildKnowledgeChunks({
+    fileId,
+    taskId: null,
+    sourceType: "file",
+    sourceTitle: req.file.originalname,
+    sourceUrl: "",
+    content: contentText,
     now,
-  );
+    metadata: {
+      mimeType: req.file.mimetype,
+      originalName: req.file.originalname,
+    },
+  });
+
+  insertKnowledgeChunks(db, knowledgeChunks);
 
   res.status(201).json({
     id: fileId,

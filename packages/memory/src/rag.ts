@@ -1,0 +1,149 @@
+import type Database from "better-sqlite3";
+import { createHash } from "node:crypto";
+import { getApiKey, getBaseUrl } from "@deepdelve/agent-core";
+import { chunkText } from "./chunking.js";
+import { type KnowledgeChunkRecord, listKnowledgeChunksByTask } from "./knowledge-store.js";
+import { getEmbedding } from "./vector-store.js";
+
+export type BuildKnowledgeChunksInput = {
+  taskId?: string | null;
+  fileId?: string | null;
+  sourceType: "file" | "web";
+  sourceTitle: string;
+  sourceUrl?: string | null;
+  content: string;
+  metadata?: Record<string, unknown>;
+  chunkSize?: number;
+  overlap?: number;
+  now?: string;
+};
+
+export type RankedKnowledgeChunk = {
+  id: string;
+  score: number;
+};
+
+export type RetrievedChunk = {
+  id: string;
+  sourceType: "file" | "web";
+  sourceTitle: string;
+  sourceUrl: string;
+  content: string;
+  score: number;
+};
+
+type EmbeddingCarrier = {
+  id: string;
+  embedding: number[];
+};
+
+export async function buildKnowledgeChunks(
+  input: BuildKnowledgeChunksInput,
+  embed: (text: string) => Promise<number[]> = defaultEmbed,
+): Promise<KnowledgeChunkRecord[]> {
+  const createdAt = input.now ?? new Date().toISOString();
+  const chunks = chunkText(input.content, {
+    chunkSize: input.chunkSize,
+    overlap: input.overlap,
+  });
+
+  return Promise.all(
+    chunks.map(async (chunk) => {
+      const embedding = await embed(chunk.content);
+      const contentHash = createHash("sha256").update(chunk.content).digest("hex");
+
+      return {
+        id: `${input.sourceType}-${input.fileId ?? input.taskId ?? "global"}-${chunk.index}-${contentHash.slice(0, 12)}`,
+        taskId: input.taskId ?? null,
+        fileId: input.fileId ?? null,
+        sourceType: input.sourceType,
+        sourceTitle: input.sourceTitle,
+        sourceUrl: input.sourceUrl ?? "",
+        chunkIndex: chunk.index,
+        content: chunk.content,
+        contentHash,
+        embedding,
+        metadataJson: JSON.stringify(input.metadata ?? {}),
+        createdAt,
+      } satisfies KnowledgeChunkRecord;
+    }),
+  );
+}
+
+export function rankKnowledgeChunks<T extends EmbeddingCarrier>(queryEmbedding: number[], chunks: T[]): Array<T & { score: number }> {
+  return chunks
+    .map((chunk) => ({
+      ...chunk,
+      score: cosineSimilarity(queryEmbedding, chunk.embedding),
+    }))
+    .sort((a, b) => b.score - a.score);
+}
+
+export async function retrieveRelevantChunks({
+  db,
+  taskId,
+  query,
+  topK = 5,
+  embed = defaultEmbed,
+}: {
+  db: Database.Database;
+  taskId: string;
+  query: string;
+  topK?: number;
+  embed?: (text: string) => Promise<number[]>;
+}): Promise<RetrievedChunk[]> {
+  const queryEmbedding = await embed(query);
+  const chunks = listKnowledgeChunksByTask(db, taskId);
+  const ranked = rankKnowledgeChunks(queryEmbedding, chunks);
+
+  return ranked.slice(0, topK).map((chunk) => ({
+    id: chunk.id,
+    sourceType: chunk.sourceType,
+    sourceTitle: chunk.sourceTitle,
+    sourceUrl: chunk.sourceUrl ?? "",
+    content: chunk.content,
+    score: chunk.score,
+  }));
+}
+
+async function defaultEmbed(text: string): Promise<number[]> {
+  const apiKey = getApiKey();
+
+  if (!apiKey) {
+    return fallbackEmbedding(text);
+  }
+
+  return getEmbedding(text, apiKey, getBaseUrl());
+}
+
+function fallbackEmbedding(text: string): number[] {
+  const vector = [0, 0, 0, 0, 0, 0, 0, 0];
+
+  for (let index = 0; index < text.length; index++) {
+    vector[index % vector.length] += text.charCodeAt(index);
+  }
+
+  return vector;
+}
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  if (a.length !== b.length || a.length === 0) {
+    return 0;
+  }
+
+  let dotProduct = 0;
+  let normA = 0;
+  let normB = 0;
+
+  for (let index = 0; index < a.length; index++) {
+    dotProduct += a[index] * b[index];
+    normA += a[index] * a[index];
+    normB += b[index] * b[index];
+  }
+
+  if (normA === 0 || normB === 0) {
+    return 0;
+  }
+
+  return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+}

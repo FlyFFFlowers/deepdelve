@@ -5,4 +5,5 @@ export {
   insertKnowledgeChunks,
   listKnowledgeChunksByTask,
 } from "./knowledge-store.js";
+export { buildKnowledgeChunks, rankKnowledgeChunks, retrieveRelevantChunks } from "./rag.js";
 export { SimpleVectorStore, getEmbedding } from "./vector-store.js";
