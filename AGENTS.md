@@ -17,6 +17,7 @@
 
 ## 关键开发约束
 - 验证后端改动时，优先用 `pnpm start` 或 `pnpm --filter @deepdelve/api dev`，不要优先依赖 `start.bat` / `start.ps1`。包脚本会先跑 `apps/api/scripts/check-db.ts`，而 Windows 启动脚本直接执行 `tsx src/index.ts`，会跳过这个数据库健康检查。
+- 当前 workspace 包在下游应用测试或运行时，可能不会自动读取上游包最新的 `src` 改动，而仍然解析到包入口指向的 `dist` 产物。若 `packages/*` 新增或修改导出后，`apps/*` 出现“导出不存在”或运行时函数为 `undefined`，优先检查是否需要先构建上游包，或在开发/测试阶段临时直接从源码路径导入。
 - API 环境变量文件在 `apps/api/.env`，Web 环境变量文件在 `apps/web/.env.local`。
 - 如果没有设置 `NEXT_PUBLIC_API_URL`，前端默认回退到 `http://localhost:3001`；启动脚本也会自动写入 `apps/web/.env.local`。
 - SQLite 默认数据库路径是 `data/agent.db`，除非显式设置 `DB_PATH`。启动时会开启 WAL，并在 `apps/api/src/db/database.ts` 里直接建表。
