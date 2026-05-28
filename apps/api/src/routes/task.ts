@@ -46,6 +46,15 @@ router.post("/", async (req: Request, res: Response) => {
         `SELECT id, filename, original_name, path, content_text FROM files WHERE id IN (${fileIds.map(() => "?").join(",")})`,
       )
       .all(...fileIds) as typeof fileMetas;
+
+    const insertTaskFile = db.prepare(
+      `INSERT INTO task_files (task_id, file_id, created_at)
+       VALUES (?, ?, ?)`,
+    );
+
+    for (const fileId of fileIds) {
+      insertTaskFile.run(taskId, fileId, now);
+    }
   }
 
   res.status(201).json({

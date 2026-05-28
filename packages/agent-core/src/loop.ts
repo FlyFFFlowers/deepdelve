@@ -2,6 +2,7 @@ import type {
   AgentContext,
   AgentStep,
   ResearchReport,
+  RetrievedContextChunk,
   Source,
   StatusCallback,
   StepCallback,
@@ -15,6 +16,18 @@ export interface AgentDependencies {
   webSearch: (query: string) => Promise<{ title: string; url: string; snippet: string }[]>;
   fetchUrl: (url: string) => Promise<string>;
   readFile: (path: string) => Promise<string>;
+  indexSource?: (input: {
+    taskId?: string;
+    sourceType: "web" | "file";
+    title: string;
+    sourceUrl?: string;
+    content: string;
+  }) => Promise<void>;
+  retrieveContext?: (input: {
+    taskId?: string;
+    query: string;
+    topK?: number;
+  }) => Promise<RetrievedContextChunk[]>;
 }
 
 export async function runAgent(
@@ -23,6 +36,7 @@ export async function runAgent(
   files?: UploadedFile[],
   onStatus?: StatusCallback,
   onStep?: StepCallback,
+  taskId?: string,
 ): Promise<ResearchReport> {
   const config = getConfig();
   const ctx: AgentContext = {
@@ -78,7 +92,14 @@ export async function runAgent(
             });
 
             const content = await deps.fetchUrl(result.url);
-            ctx.collectedContent.push(`Source: ${result.title} (${result.url})\n${content.slice(0, 3000)}`);
+
+            await deps.indexSource?.({
+              taskId,
+              sourceType: "web",
+              title: result.title,
+              sourceUrl: result.url,
+              content,
+            });
 
             ctx.sources.push({
               title: result.title,
@@ -113,7 +134,6 @@ export async function runAgent(
         });
 
         const content = await deps.readFile(file.path);
-        ctx.collectedContent.push(`File: ${file.name}\n${content.slice(0, 5000)}`);
 
         ctx.sources.push({
           title: `[File] ${file.name}`,
@@ -126,6 +146,22 @@ export async function runAgent(
           content: `Failed to read file: ${file.name}`,
         });
       }
+    }
+
+    const retrievedChunks = await deps.retrieveContext?.({ taskId, query: goal, topK: 8 }) ?? [];
+
+    if (retrievedChunks.length > 0) {
+      const seenRetrieved = new Set<string>();
+      ctx.collectedContent = retrievedChunks
+        .filter((chunk) => {
+          const key = `${chunk.url || chunk.title}:${chunk.content}`;
+          if (seenRetrieved.has(key)) {
+            return false;
+          }
+          seenRetrieved.add(key);
+          return true;
+        })
+        .map(formatRetrievedChunk);
     }
 
     // Step 4: Analyze
@@ -162,4 +198,16 @@ export async function runAgent(
       tokenUsage: ctx.totalTokens,
     };
   }
+}
+
+function formatRetrievedChunk(chunk: RetrievedContextChunk): string {
+  return [
+    `[Retrieved Source]`,
+    `Type: ${chunk.sourceType}`,
+    `Title: ${chunk.title}`,
+    `URL: ${chunk.url}`,
+    `Score: ${chunk.score.toFixed(2)}`,
+    `Content:`,
+    chunk.content,
+  ].join("\n");
 }

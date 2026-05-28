@@ -46,6 +46,14 @@ export interface UploadedFile {
   content: string;
 }
 
+export interface RetrievedContextChunk {
+  title: string;
+  url: string;
+  content: string;
+  score: number;
+  sourceType: "web" | "file";
+}
+
 export interface SubQuestion {
   question: string;
   searchQueries: string[];
