@@ -14,8 +14,11 @@ const runAgentMock = vi.fn(async () => ({
   tokenUsage: 0,
 }));
 
+const writeFollowUpAnswerMock = vi.fn(async () => "retrieved fact from source");
+
 vi.mock("@deepdelve/agent-core", () => ({
   runAgent: runAgentMock,
+  writeFollowUpAnswer: writeFollowUpAnswerMock,
 }));
 
 function createTestApp(taskRouter: express.Router) {
@@ -33,6 +36,7 @@ describe("task route", () => {
     process.env.DB_PATH = path.join(tempDir, "agent.db");
     vi.resetModules();
     runAgentMock.mockClear();
+    writeFollowUpAnswerMock.mockClear();
   });
 
   afterEach(async () => {
@@ -63,5 +67,82 @@ describe("task route", () => {
 
     expect(taskFilesRows).toHaveLength(1);
     expect(taskFilesRows.map((row) => row.file_id)).toContain("file-1");
+  });
+
+  it("uses retrieved task context for chat replies", async () => {
+    const { getDb } = await import("../db/database.js");
+    const taskRouter = (await import("./task.js")).default;
+    const db = getDb();
+
+    db.prepare(
+      `INSERT INTO tasks (id, title, question, status, report, sources, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "task-1",
+      "Task title",
+      "Original question",
+      "done",
+      "# Report",
+      JSON.stringify([{ title: "notes.md", url: "", snippet: "retrieved fact", sourceType: "file" }]),
+      new Date().toISOString(),
+      new Date().toISOString(),
+    );
+
+    db.prepare(
+      `INSERT INTO knowledge_chunks (id, task_id, file_id, source_type, source_title, source_url, chunk_index, content, content_hash, embedding, metadata_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "chunk-1",
+      "task-1",
+      null,
+      "web",
+      "Example article",
+      "https://example.com",
+      0,
+      "retrieved fact",
+      "hash-1",
+      JSON.stringify([1, 0]),
+      "{}",
+      new Date().toISOString(),
+    );
+
+    const app = createTestApp(taskRouter);
+    const response = await request(app).post("/api/tasks/task-1/chat").send({ message: "follow-up question" });
+
+    expect(response.status).toBe(201);
+    expect(response.body.content).not.toContain("Full conversation refinement will be available soon");
+    expect(response.body.content).toContain("retrieved fact");
+  });
+
+  it("returns source metadata including sourceType on task detail", async () => {
+    const { getDb } = await import("../db/database.js");
+    const taskRouter = (await import("./task.js")).default;
+    const db = getDb();
+
+    db.prepare(
+      `INSERT INTO tasks (id, title, question, status, report, sources, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "task-1",
+      "Task title",
+      "Original question",
+      "done",
+      "# Report",
+      JSON.stringify([{ title: "Example article", url: "https://example.com", snippet: "retrieved fact", sourceType: "web" }]),
+      new Date().toISOString(),
+      new Date().toISOString(),
+    );
+
+    const app = createTestApp(taskRouter);
+    const response = await request(app).get("/api/tasks/task-1");
+
+    expect(response.status).toBe(200);
+    expect(response.body.sources[0]).toEqual(
+      expect.objectContaining({
+        title: expect.any(String),
+        url: expect.any(String),
+        sourceType: expect.any(String),
+      }),
+    );
   });
 });

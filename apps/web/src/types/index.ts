@@ -25,6 +25,7 @@ export interface Source {
   title: string;
   url: string;
   snippet: string;
+  sourceType: "file" | "web";
 }
 
 export interface ChatMessage {

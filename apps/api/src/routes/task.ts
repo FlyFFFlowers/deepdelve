@@ -2,9 +2,10 @@ import { Router, type Request, type Response } from "express";
 import { v4 as uuid } from "uuid";
 import { getDb } from "../db/database.js";
 import { CreateTaskSchema, ChatMessageSchema } from "../schemas.js";
-import { runAgent } from "@deepdelve/agent-core";
+import { runAgent, writeFollowUpAnswer } from "@deepdelve/agent-core";
 import { searchWeb, fetchUrlContent, readFileContent } from "@deepdelve/tools";
 import { ConversationMemory } from "@deepdelve/memory";
+import { indexTaskWebSource, retrieveTaskContext } from "../rag/index.js";
 
 const router = Router();
 
@@ -71,6 +72,22 @@ router.post("/", async (req: Request, res: Response) => {
       webSearch: async (query) => searchWeb(query),
       fetchUrl: async (url) => fetchUrlContent(url),
       readFile: async (p) => readFileContent(p),
+      indexSource: async (input) => {
+        if (input.taskId && input.sourceType === "web") {
+          await indexTaskWebSource(db, input.taskId, {
+            title: input.title,
+            url: input.sourceUrl || "",
+            content: input.content,
+          });
+        }
+      },
+      retrieveContext: async (input) => {
+        if (!input.taskId) {
+          return [];
+        }
+
+        return retrieveTaskContext(db, input.taskId, input.query, input.topK);
+      },
     },
     fileMetas
       .filter((f) => f.content_text)
@@ -90,6 +107,7 @@ router.post("/", async (req: Request, res: Response) => {
     (step) => {
       sendSSE(taskId, "step", step);
     },
+    taskId,
   )
     .then((report) => {
       const db2 = getDb();
@@ -165,7 +183,7 @@ router.get("/:id/stream", (req: Request, res: Response) => {
 });
 
 // POST /api/tasks/:id/chat - Send a follow-up message
-router.post("/:id/chat", (req: Request, res: Response) => {
+router.post("/:id/chat", async (req: Request, res: Response) => {
   const parsed = ChatMessageSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request", details: parsed.error.flatten() });
@@ -191,19 +209,30 @@ router.post("/:id/chat", (req: Request, res: Response) => {
     now,
   );
 
-  // Simple echo response for now - in production, this would call LLM
+  const recentMessages = db
+    .prepare("SELECT role, content FROM messages WHERE task_id = ? ORDER BY created_at DESC LIMIT 6")
+    .all(taskId) as { role: string; content: string }[];
+
+  const retrievedContext = await retrieveTaskContext(db, taskId, message, 6);
+  const replyContent = await writeFollowUpAnswer({
+    question: message,
+    report: String(task.report || ""),
+    retrievedContext,
+    recentMessages: recentMessages.reverse(),
+  });
+
   const replyId = uuid();
   db.prepare("INSERT INTO messages (id, task_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)").run(
     replyId,
     taskId,
-    "I understand your follow-up question. Full conversation refinement will be available soon.",
+    replyContent,
     now,
   );
 
   res.status(201).json({
     id: replyId,
     role: "assistant",
-    content: "I understand your follow-up question. Full conversation refinement will be available soon.",
+    content: replyContent,
     createdAt: now,
   });
 });

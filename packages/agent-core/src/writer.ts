@@ -110,3 +110,39 @@ export async function writeReport(
 
   return report || "# Report\n\nFailed to generate report.";
 }
+
+export async function writeFollowUpAnswer(input: {
+  question: string;
+  report: string;
+  retrievedContext: Array<{ title: string; url: string; content: string; sourceType: "web" | "file"; score: number }>;
+  recentMessages: Array<{ role: string; content: string }>;
+}): Promise<string> {
+  const retrievedText = input.retrievedContext
+    .map((chunk, index) => [
+      `[Retrieved Source ${index + 1}]`,
+      `Type: ${chunk.sourceType}`,
+      `Title: ${chunk.title}`,
+      `URL: ${chunk.url}`,
+      `Score: ${chunk.score.toFixed(2)}`,
+      `Content:`,
+      chunk.content,
+    ].join("\n"))
+    .join("\n\n");
+
+  const recentMessagesText = input.recentMessages
+    .map((message) => `${message.role}: ${message.content}`)
+    .join("\n");
+
+  const response = await chatCompletion([
+    {
+      role: "system",
+      content: "You answer follow-up questions using only the task report, retrieved context, and recent conversation. Keep the answer concise, cite source titles inline when possible, and clearly say when the context is insufficient.",
+    },
+    {
+      role: "user",
+      content: `Task report:\n${input.report}\n\nRecent conversation:\n${recentMessagesText}\n\nRetrieved context:\n${retrievedText}\n\nFollow-up question: ${input.question}`,
+    },
+  ], { max_tokens: 1200 });
+
+  return response || "[信息不足] 当前检索到的上下文不足以回答这个追问。";
+}
