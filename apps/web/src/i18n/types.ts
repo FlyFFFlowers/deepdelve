@@ -5,6 +5,7 @@ export interface LocaleMessages {
     description: string;
     navNew: string;
     navHistory: string;
+    navSettings: string;
   };
   home: {
     heading: string;
@@ -57,6 +58,23 @@ export interface LocaleMessages {
     failUpload: string;
     failConnection: string;
     failSendMessage: string;
+    failGetSettings: string;
+    failSaveSettings: string;
+  };
+  settings: {
+    heading: string;
+    description: string;
+    apiKey: string;
+    apiKeyPlaceholder: string;
+    apiKeyConfigured: string;
+    apiKeyMissing: string;
+    baseUrl: string;
+    chatModel: string;
+    embeddingModel: string;
+    save: string;
+    saving: string;
+    saved: string;
+    note: string;
   };
   lang: {
     shortLabel: string;

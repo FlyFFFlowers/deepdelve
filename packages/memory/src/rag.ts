@@ -113,7 +113,7 @@ async function defaultEmbed(text: string): Promise<number[]> {
     return fallbackEmbedding(text);
   }
 
-  return getEmbedding(text, apiKey, getBaseUrl());
+  return getEmbedding(text, apiKey, getBaseUrl(), process.env.EMBEDDING_MODEL || "text-embedding-3-small");
 }
 
 function fallbackEmbedding(text: string): number[] {

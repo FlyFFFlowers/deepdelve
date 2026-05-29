@@ -86,3 +86,19 @@ export async function sendChatMessage(taskId: string, message: string): Promise<
   if (!res.ok) throw new Error(t().failSendMessage);
   return res.json();
 }
+
+export async function getModelSettings(): Promise<import("@/types").ModelSettings> {
+  const res = await fetch(`${API_URL}/api/settings/model`);
+  if (!res.ok) throw new Error(t().failGetSettings);
+  return res.json();
+}
+
+export async function updateModelSettings(input: import("@/types").ModelSettingsUpdate): Promise<import("@/types").ModelSettings> {
+  const res = await fetch(`${API_URL}/api/settings/model`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(t().failSaveSettings);
+  return res.json();
+}

@@ -93,6 +93,12 @@ function initSchema(): void {
     CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_source_type ON knowledge_chunks(source_type);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_knowledge_chunks_hash_per_task_chunk
       ON knowledge_chunks(task_id, content_hash, chunk_index);
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key           TEXT PRIMARY KEY,
+      value         TEXT NOT NULL,
+      updated_at    TEXT NOT NULL
+    );
   `);
 }
 

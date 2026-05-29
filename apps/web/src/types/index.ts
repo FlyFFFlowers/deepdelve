@@ -54,3 +54,17 @@ export interface UploadedFile {
   size: number;
   createdAt: string;
 }
+
+export interface ModelSettings {
+  apiKeyConfigured: boolean;
+  baseUrl: string;
+  chatModel: string;
+  embeddingModel: string;
+}
+
+export interface ModelSettingsUpdate {
+  apiKey?: string;
+  baseUrl?: string;
+  chatModel?: string;
+  embeddingModel?: string;
+}

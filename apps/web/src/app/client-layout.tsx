@@ -30,6 +30,9 @@ function Header() {
           <Link href="/history" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
             {t.app.navHistory}
           </Link>
+          <Link href="/settings" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+            {t.app.navSettings}
+          </Link>
           <button
             onClick={() => setLocale(locale === "zh" ? "en" : "zh")}
             className="flex items-center gap-1 px-2 py-1 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-500 hover:text-gray-900 dark:hover:text-gray-100"
