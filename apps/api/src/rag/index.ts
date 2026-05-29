@@ -1,12 +1,10 @@
 import type Database from "better-sqlite3";
 import {
   buildKnowledgeChunks,
+  insertKnowledgeChunks,
   rankKnowledgeChunks,
   retrieveRelevantChunks,
-} from "../../../../packages/memory/src/rag.js";
-import {
-  insertKnowledgeChunks,
-} from "../../../../packages/memory/src/knowledge-store.js";
+} from "@deepdelve/memory";
 
 export async function indexTaskWebSource(
   db: Database.Database,

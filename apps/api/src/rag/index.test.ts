@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
-import { insertKnowledgeChunks } from "../../../../packages/memory/src/knowledge-store.js";
+import { insertKnowledgeChunks } from "@deepdelve/memory";
 import { indexTaskWebSource, retrieveTaskContext } from "./index.js";
 
 describe("api rag adapter", () => {

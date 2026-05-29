@@ -3,9 +3,8 @@ import multer from "multer";
 import { v4 as uuid } from "uuid";
 import path from "node:path";
 import fs from "node:fs";
-import { buildKnowledgeChunks } from "../../../../packages/memory/src/rag.js";
-import { insertKnowledgeChunks } from "../../../../packages/memory/src/knowledge-store.js";
-import { extractFileText } from "../../../../packages/tools/src/extract-file-text.js";
+import { buildKnowledgeChunks, insertKnowledgeChunks } from "@deepdelve/memory";
+import { extractFileText } from "@deepdelve/tools";
 import { getDb } from "../db/database.js";
 
 const storage = multer.diskStorage({

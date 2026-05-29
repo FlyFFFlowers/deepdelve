@@ -8,7 +8,7 @@ describe("rankKnowledgeChunks", () => {
     const ranked = rankKnowledgeChunks([1, 0], [
       { id: "a", embedding: [1, 0] },
       { id: "b", embedding: [0, 1] },
-    ] as never[]);
+    ]);
 
     expect(ranked[0]?.id).toBe("a");
   });
