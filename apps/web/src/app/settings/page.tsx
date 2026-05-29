@@ -12,7 +12,6 @@ export default function SettingsPage() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [baseUrl, setBaseUrl] = useState("");
   const [chatModel, setChatModel] = useState("");
-  const [embeddingModel, setEmbeddingModel] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -34,7 +33,6 @@ export default function SettingsPage() {
         setApiKey(next.apiKey);
         setBaseUrl(next.baseUrl);
         setChatModel(next.chatModel);
-        setEmbeddingModel(next.embeddingModel);
       } catch (err) {
         if (!cancelled) {
           setError(getSettingsErrorMessage(err, t.api.failGetSettings, t.api.failReachSettingsService));
@@ -64,7 +62,6 @@ export default function SettingsPage() {
         apiKey: apiKey.trim() || undefined,
         baseUrl,
         chatModel,
-        embeddingModel,
       });
       setSettings(next);
       setApiKey(next.apiKey);
@@ -128,16 +125,6 @@ export default function SettingsPage() {
           <input
             value={chatModel}
             onChange={(event) => setChatModel(event.target.value)}
-            disabled={loading}
-            className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </label>
-
-        <label className="block space-y-2">
-          <span className="text-sm font-medium">{t.settings.embeddingModel}</span>
-          <input
-            value={embeddingModel}
-            onChange={(event) => setEmbeddingModel(event.target.value)}
             disabled={loading}
             className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
           />

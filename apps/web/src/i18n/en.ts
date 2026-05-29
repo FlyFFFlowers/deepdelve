@@ -83,7 +83,6 @@ const en: LocaleMessages = {
     hideApiKey: "Hide API key",
     baseUrl: "Base URL",
     chatModel: "Chat model",
-    embeddingModel: "Embedding model",
     save: "Save settings",
     saving: "Saving...",
     saved: "Settings saved",

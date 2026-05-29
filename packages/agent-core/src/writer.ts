@@ -1,4 +1,5 @@
 import { getApiKey, getBaseUrl, getModel } from "./config.js";
+import { getLanguageInstruction } from "./language.js";
 import type { ReportSection, Source } from "./types.js";
 
 const WRITER_SYSTEM_PROMPT = `You are a research report writer. Based on collected information, generate a structured analysis report.
@@ -12,7 +13,7 @@ Report structure:
 Requirements:
 - Each claim must be supported by collected information
 - Use Markdown format
-- Language: concise and professional
+- Keep the language aligned with the user's question
 - Mark uncertain findings with [信息不足]
 - Do not fabricate information not found in the sources`;
 
@@ -66,7 +67,7 @@ export async function analyze(
       { role: "system", content: ANALYZE_PROMPT },
       {
         role: "user",
-        content: `Research goal: ${goal}\n\nSub-questions:\n${subQuestions
+        content: `Research goal: ${goal}\n\n${getLanguageInstruction(goal)}\n\nSub-questions:\n${subQuestions
           .map((q) => `- ${q.question}`)
           .join("\n")}\n\nCollected data:\n${truncated}\n\nGenerate analysis sections. Output JSON only.`,
       },
@@ -76,7 +77,7 @@ export async function analyze(
 
   try {
     const result = JSON.parse(text || "{}");
-    return result.sections || [];
+    return normalizeSections(result.sections);
   } catch {
     return [
       { heading: "Analysis", content: text },
@@ -102,13 +103,29 @@ export async function writeReport(
       { role: "system", content: WRITER_SYSTEM_PROMPT },
       {
         role: "user",
-        content: `Research goal: ${goal}\n\nAnalyzed content:\n${sectionsText}\n\nPlease compile this into a complete research report with proper structure. Include the sources section.\n\nSources:\n${sourcesText}`,
+        content: `Research goal: ${goal}\n\n${getLanguageInstruction(goal)}\n\nAnalyzed content:\n${sectionsText}\n\nPlease compile this into a complete research report with proper structure. Include the sources section.\n\nSources:\n${sourcesText}`,
       },
     ],
     { max_tokens: 6000 },
   );
 
   return report || "# Report\n\nFailed to generate report.";
+}
+
+export function renderReportMarkdown(report: {
+  title: string;
+  summary: string;
+  sections: ReportSection[];
+}): string {
+  const normalizedSections = normalizeSections(report.sections);
+
+  if (normalizedSections.length === 0) {
+    return report.summary ? `# ${report.title}\n\n${report.summary}` : "";
+  }
+
+  return `# ${report.title}\n\n${report.summary ? `${report.summary}\n\n` : ""}${normalizedSections
+    .map((section) => `## ${section.heading}\n${section.content}`)
+    .join("\n\n")}`;
 }
 
 export async function writeFollowUpAnswer(input: {
@@ -145,4 +162,53 @@ export async function writeFollowUpAnswer(input: {
   ], { max_tokens: 1200 });
 
   return response || "[信息不足] 当前检索到的上下文不足以回答这个追问。";
+}
+
+function normalizeSections(sections: unknown): ReportSection[] {
+  if (!Array.isArray(sections)) {
+    return [];
+  }
+
+  return sections
+    .map((section, index) => normalizeSection(section, index))
+    .filter((section): section is ReportSection => section !== null);
+}
+
+function normalizeSection(section: unknown, index: number): ReportSection | null {
+  if (!section || typeof section !== "object") {
+    return null;
+  }
+
+  const candidate = section as Record<string, unknown>;
+  const heading = firstNonEmptyString([
+    candidate.heading,
+    candidate.title,
+    candidate.question,
+    candidate.name,
+  ]) ?? `Section ${index + 1}`;
+
+  const content = firstNonEmptyString([
+    candidate.content,
+    candidate.analysis,
+    candidate.answer,
+    candidate.summary,
+    candidate.text,
+    candidate.body,
+  ]);
+
+  if (!content) {
+    return null;
+  }
+
+  return { heading, content };
+}
+
+function firstNonEmptyString(values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+
+  return null;
 }

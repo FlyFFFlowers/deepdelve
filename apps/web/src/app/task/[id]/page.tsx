@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 import { getTask, subscribeToTask, sendChatMessage } from "@/lib/api";
 import { ProgressBar } from "@/components/chat/ProgressBar";
 import { ReportView } from "@/components/report/ReportView";
@@ -8,9 +9,10 @@ import { SourceList } from "@/components/report/SourceList";
 import { useLocale } from "@/i18n";
 import type { Task, AgentStep, Source, ChatMessage, TaskStatus } from "@/types";
 
-export default function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function TaskDetailPage() {
   const { t } = useLocale();
-  const { id } = use(params);
+  const params = useParams<{ id: string }>();
+  const id = params.id;
   const [task, setTask] = useState<Task | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -23,15 +25,24 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
   const [chatInput, setChatInput] = useState("");
 
   useEffect(() => {
+    if (!id) {
+      return;
+    }
+
     let cleanup: (() => void) | undefined;
+    let disposed = false;
 
     async function init() {
       try {
         const taskData = await getTask(id);
+        if (disposed) {
+          return;
+        }
         setTask(taskData);
         setStatus(taskData.status);
         setSources(taskData.sources || []);
         setMessages(taskData.messages || []);
+        setSteps(taskData.steps || []);
 
         if (taskData.status === "done" || taskData.status === "failed") {
           setReport(taskData.report || null);
@@ -39,7 +50,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
         } else if (taskData.status === "pending") {
           setLoading(false);
         } else {
-          cleanup = subscribeToTask(
+          const unsubscribe = subscribeToTask(
             id,
             (s, msg) => {
               setStatus(s as TaskStatus);
@@ -48,10 +59,14 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             (step) => {
               setSteps((prev) => [...prev, step]);
             },
-            () => {
+            (doneReport) => {
               setStatus("done");
+              setReport(typeof doneReport === "string" ? doneReport : null);
               setLoading(false);
-              getTask(id).then((td) => setSources(td.sources || []));
+              getTask(id).then((td) => {
+                setReport(td.report || (typeof doneReport === "string" ? doneReport : null));
+                setSources(td.sources || []);
+              });
             },
             (err) => {
               setError(err);
@@ -59,15 +74,28 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
               setLoading(false);
             },
           );
+
+          if (disposed) {
+            unsubscribe();
+            return;
+          }
+
+          cleanup = unsubscribe;
         }
       } catch (err) {
+        if (disposed) {
+          return;
+        }
         setError(err instanceof Error ? err.message : t.api.failGetTask);
         setLoading(false);
       }
     }
 
     init();
-    return () => cleanup?.();
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
   }, [id, t.api.failGetTask]);
 
   const handleChatSubmit = async (e: React.FormEvent) => {
@@ -119,11 +147,11 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
         <ProgressBar status={status} message={statusMessage} />
       )}
 
-      {steps.length > 0 && status !== "done" && (
-        <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg max-h-60 overflow-y-auto">
+      {steps.length > 0 && (
+        <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg max-h-80 overflow-y-auto">
           <h3 className="text-sm font-semibold mb-2">{t.task.agentSteps}</h3>
           {steps.map((step, i) => (
-            <div key={i} className="text-xs text-gray-600 dark:text-gray-400 py-0.5">
+            <div key={i} className="text-xs text-gray-600 dark:text-gray-400 py-1 border-b border-gray-200/60 dark:border-gray-700/50 last:border-b-0">
               {step.type === "tool_call" && step.toolCall && (
                 <span>
                   &#128736; <strong>{step.toolCall.name}</strong>:{" "}
@@ -131,6 +159,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                 </span>
               )}
               {step.type === "plan" && <span>&#128221; {t.task.plan}{t.misc.colon}{step.thought}</span>}
+              {step.type === "write" && <span>&#128172; {step.content}</span>}
               {step.type === "error" && (
                 <span className="text-red-500">&#10060; {step.content}</span>
               )}

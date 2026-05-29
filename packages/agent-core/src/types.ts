@@ -36,6 +36,7 @@ export interface ResearchReport {
   summary: string;
   sections: ReportSection[];
   sources: Source[];
+  markdown?: string;
   generatedAt: string;
   tokenUsage: number;
 }

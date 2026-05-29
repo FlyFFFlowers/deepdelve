@@ -9,6 +9,7 @@ import type {
   UploadedFile,
 } from "./types.js";
 import { getConfig } from "./config.js";
+import { prefersChinese } from "./language.js";
 import { plan } from "./planner.js";
 import { analyze, writeReport } from "./writer.js";
 
@@ -51,6 +52,7 @@ export async function runAgent(
   try {
     // Step 1: Planning
     onStatus?.("planning", "Analyzing the research question and creating a plan...");
+    onStep?.({ type: "write", content: `Starting task: ${goal}` });
     const planResult = await plan(goal, files);
     ctx.plan = planResult;
     onStep?.({
@@ -58,13 +60,22 @@ export async function runAgent(
       thought: planResult.overallApproach,
       content: JSON.stringify(planResult.subQuestions),
     });
+    onStep?.({
+      type: "write",
+      content: `Planner created ${planResult.subQuestions.length} sub-questions and overall approach: ${planResult.overallApproach}`,
+    });
 
     // Step 2: Search and collect
     onStatus?.("searching", `Searching for information across ${planResult.subQuestions.length} sub-questions...`);
 
     const allQueries: string[] = [];
     for (const sq of planResult.subQuestions) {
-      allQueries.push(...sq.searchQueries);
+      if (Array.isArray(sq.searchQueries) && sq.searchQueries.length > 0) {
+        allQueries.push(...sq.searchQueries);
+        continue;
+      }
+
+      allQueries.push(sq.question || goal);
     }
 
     const seenUrls = new Set<string>();
@@ -75,10 +86,19 @@ export async function runAgent(
       if (ctx.totalTokens >= config.maxTotalTokens) break;
 
       try {
+        onStep?.({ type: "write", content: `Searching web for query: ${query}` });
         onStep?.({ type: "tool_call", toolCall: { name: "web_search", args: { query } } });
 
         const results = await deps.webSearch(query);
-        const topResults = results.slice(0, config.maxSearchResults);
+        const topResults = results
+          .filter((result) => isRelevantSearchResult(query, result))
+          .slice(0, config.maxSearchResults);
+        onStep?.({
+          type: "write",
+          content: topResults.length > 0
+            ? `Search returned ${topResults.length} results: ${topResults.map((result) => result.url).join(", ")}`
+            : `Search returned no results for query: ${query}`,
+        });
 
         for (const result of topResults) {
           if (stepCount >= config.maxSteps) break;
@@ -92,6 +112,18 @@ export async function runAgent(
             });
 
             const content = await deps.fetchUrl(result.url);
+            if (!content.trim()) {
+              onStep?.({
+                type: "write",
+                content: `Skipping empty page content from ${result.url}`,
+              });
+              continue;
+            }
+
+            onStep?.({
+              type: "write",
+              content: `Fetched ${result.url} with ${content.length} characters of content`,
+            });
 
             await deps.indexSource?.({
               taskId,
@@ -100,6 +132,18 @@ export async function runAgent(
               sourceUrl: result.url,
               content,
             });
+            onStep?.({
+              type: "write",
+              content: `Indexed web source for retrieval: ${result.title}`,
+            });
+
+            ctx.collectedContent.push([
+              `[Web Source]`,
+              `Title: ${result.title}`,
+              `URL: ${result.url}`,
+              `Content:`,
+              content.slice(0, 4000),
+            ].join("\n"));
 
             ctx.sources.push({
               title: result.title,
@@ -128,12 +172,25 @@ export async function runAgent(
     // Step 3: Read uploaded files
     for (const file of ctx.files) {
       try {
+        onStep?.({ type: "write", content: `Reading uploaded file: ${file.name}` });
         onStep?.({
           type: "tool_call",
           toolCall: { name: "read_file", args: { path: file.path } },
         });
 
         const content = await deps.readFile(file.path);
+        onStep?.({
+          type: "write",
+          content: `Loaded file ${file.name} with ${content.length} characters`,
+        });
+
+        ctx.collectedContent.push([
+          `[File Source]`,
+          `Title: ${file.name}`,
+          `Path: ${file.path}`,
+          `Content:`,
+          content.slice(0, 4000),
+        ].join("\n"));
 
         ctx.sources.push({
           title: `[File] ${file.name}`,
@@ -148,7 +205,9 @@ export async function runAgent(
       }
     }
 
+    onStep?.({ type: "write", content: `Collected ${ctx.collectedContent.length} raw context documents before retrieval` });
     const retrievedChunks = await deps.retrieveContext?.({ taskId, query: goal, topK: 8 }) ?? [];
+    onStep?.({ type: "write", content: `Retrieved ${retrievedChunks.length} context chunks from vector store` });
 
     if (retrievedChunks.length > 0) {
       const seenRetrieved = new Set<string>();
@@ -162,19 +221,26 @@ export async function runAgent(
           return true;
         })
         .map(formatRetrievedChunk);
+      onStep?.({ type: "write", content: `Using ${ctx.collectedContent.length} deduplicated retrieved chunks for analysis` });
+    } else {
+      onStep?.({ type: "write", content: `No retrieved chunks found, falling back to ${ctx.collectedContent.length} collected source documents` });
     }
 
     // Step 4: Analyze
     onStatus?.("analyzing", "Analyzing collected information...");
+    onStep?.({ type: "write", content: `Sending ${ctx.collectedContent.length} context documents to analysis model` });
     const sections = await analyze(
       goal,
       ctx.plan.subQuestions,
       ctx.collectedContent,
     );
+    onStep?.({ type: "write", content: `Analysis model returned ${sections.length} sections` });
 
     // Step 5: Write report
     onStatus?.("writing", "Generating the final report...");
+    onStep?.({ type: "write", content: `Generating final report from ${sections.length} sections and ${ctx.sources.length} sources` });
     const report = await writeReport(goal, sections, ctx.sources);
+    onStep?.({ type: "write", content: `Final report generation completed with ${report.length} characters` });
 
     onStatus?.("done", "Report complete!");
 
@@ -183,6 +249,7 @@ export async function runAgent(
       summary: sections[0]?.content?.slice(0, 200) || "",
       sections,
       sources: ctx.sources,
+      markdown: report,
       generatedAt: new Date().toISOString(),
       tokenUsage: ctx.totalTokens,
     };
@@ -210,4 +277,33 @@ function formatRetrievedChunk(chunk: RetrievedContextChunk): string {
     `Content:`,
     chunk.content,
   ].join("\n");
+}
+
+function isRelevantSearchResult(
+  query: string,
+  result: { title: string; url: string; snippet: string },
+): boolean {
+  const haystack = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
+  const originalHaystack = `${result.title}${result.snippet}${result.url}`;
+  const queryTerms = extractChineseTerms(query);
+
+  if (prefersChinese(query)) {
+    if (queryTerms.length > 0 && /[\u4e00-\u9fff]/.test(originalHaystack) && !queryTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+      return false;
+    }
+  }
+
+  if (/(signin|sign in|login|log in|account|office 365)/i.test(haystack)) {
+    if (queryTerms.length === 0 || !queryTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function extractChineseTerms(query: string): string[] {
+  const matches = query.match(/[\u4e00-\u9fff]{2,}/g) || [];
+
+  return Array.from(new Set(matches));
 }

@@ -10,6 +10,7 @@ export interface Task {
   created_at: string;
   updated_at: string;
   messages?: ChatMessage[];
+  steps?: AgentStep[];
 }
 
 export type TaskStatus =
@@ -60,12 +61,10 @@ export interface ModelSettings {
   apiKeyConfigured: boolean;
   baseUrl: string;
   chatModel: string;
-  embeddingModel: string;
 }
 
 export interface ModelSettingsUpdate {
   apiKey?: string;
   baseUrl?: string;
   chatModel?: string;
-  embeddingModel?: string;
 }

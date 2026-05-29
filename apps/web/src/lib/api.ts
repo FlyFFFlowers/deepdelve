@@ -43,7 +43,7 @@ export function subscribeToTask(
   id: string,
   onStatus: (status: string, message: string) => void,
   onStep: (step: import("@/types").AgentStep) => void,
-  onDone: (report: unknown) => void,
+  onDone: (report: string | null) => void,
   onError: (error: string) => void,
 ): () => void {
   const eventSource = new EventSource(`${API_URL}/api/tasks/${id}/stream`);
@@ -60,7 +60,7 @@ export function subscribeToTask(
 
   eventSource.addEventListener("done", (e: MessageEvent) => {
     const data = JSON.parse(e.data);
-    onDone(data.report);
+    onDone(typeof data.report === "string" ? data.report : null);
     eventSource.close();
   });
 

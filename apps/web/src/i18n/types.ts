@@ -73,7 +73,6 @@ export interface LocaleMessages {
     hideApiKey: string;
     baseUrl: string;
     chatModel: string;
-    embeddingModel: string;
     save: string;
     saving: string;
     saved: string;

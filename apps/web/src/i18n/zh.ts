@@ -83,7 +83,6 @@ const zh: LocaleMessages = {
     hideApiKey: "隐藏 API Key",
     baseUrl: "Base URL",
     chatModel: "对话模型",
-    embeddingModel: "Embedding 模型",
     save: "保存配置",
     saving: "正在保存...",
     saved: "配置已保存",
