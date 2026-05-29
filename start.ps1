@@ -9,6 +9,56 @@ Write-Host "============================================" -ForegroundColor Cyan
 Write-Host "  DeepDelve - AI Research Assistant" -ForegroundColor Cyan
 Write-Host "============================================" -ForegroundColor Cyan
 
+function Get-OllamaExePath {
+  $candidates = @(
+    (Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"),
+    "C:\Program Files\Ollama\ollama.exe"
+  )
+
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate)) {
+      return $candidate
+    }
+  }
+
+  return $null
+}
+
+function Test-OllamaRunning {
+  try {
+    Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2 | Out-Null
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+function Ensure-OllamaRunning {
+  if (Test-OllamaRunning) {
+    Write-Host "[*] Ollama is already running." -ForegroundColor Gray
+    return
+  }
+
+  $ollamaExe = Get-OllamaExePath
+  if (-not $ollamaExe) {
+    Write-Host "[!] Ollama is not installed. RAG will fall back to local embeddings." -ForegroundColor Yellow
+    return
+  }
+
+  Write-Host "[*] Starting Ollama service..." -ForegroundColor Gray
+  Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden | Out-Null
+
+  for ($i = 0; $i -lt 10; $i++) {
+    Start-Sleep -Seconds 1
+    if (Test-OllamaRunning) {
+      Write-Host "[*] Ollama service is ready." -ForegroundColor Gray
+      return
+    }
+  }
+
+  Write-Host "[!] Ollama did not become ready in time. RAG may use fallback embeddings." -ForegroundColor Yellow
+}
+
 # Check .env
 if (-not (Test-Path "apps\api\.env")) {
   Write-Host "[!] Creating apps\api\.env from template..." -ForegroundColor Yellow
@@ -34,6 +84,8 @@ if ($needsInstall) {
     throw "Dependency installation failed"
   }
 }
+
+Ensure-OllamaRunning
 
 # Start API
 $apiJob = Start-Job -Name "API" -ScriptBlock {
