@@ -56,6 +56,7 @@ export interface UploadedFile {
 }
 
 export interface ModelSettings {
+  apiKey: string;
   apiKeyConfigured: boolean;
   baseUrl: string;
   chatModel: string;

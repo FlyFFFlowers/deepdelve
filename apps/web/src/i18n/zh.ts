@@ -70,6 +70,7 @@ const zh: LocaleMessages = {
     failSendMessage: "发送消息失败",
     failGetSettings: "获取模型配置失败",
     failSaveSettings: "保存模型配置失败",
+    failReachSettingsService: "无法连接到模型配置接口，请确认 API 服务已启动，或检查前端当前地址是否被浏览器跨域拦截。",
   },
   settings: {
     heading: "模型配置",
@@ -78,6 +79,8 @@ const zh: LocaleMessages = {
     apiKeyPlaceholder: "留空表示保留当前 API Key",
     apiKeyConfigured: "已配置 API Key",
     apiKeyMissing: "尚未配置 API Key",
+    showApiKey: "显示 API Key",
+    hideApiKey: "隐藏 API Key",
     baseUrl: "Base URL",
     chatModel: "对话模型",
     embeddingModel: "Embedding 模型",

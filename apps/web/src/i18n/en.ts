@@ -70,6 +70,7 @@ const en: LocaleMessages = {
     failSendMessage: "Failed to send message",
     failGetSettings: "Failed to load model settings",
     failSaveSettings: "Failed to save model settings",
+    failReachSettingsService: "Unable to reach the model settings API. Make sure the API server is running, or check whether the current frontend origin is blocked by CORS.",
   },
   settings: {
     heading: "Model Settings",
@@ -78,6 +79,8 @@ const en: LocaleMessages = {
     apiKeyPlaceholder: "Leave blank to keep the current API key",
     apiKeyConfigured: "API key configured",
     apiKeyMissing: "API key not configured",
+    showApiKey: "Show API key",
+    hideApiKey: "Hide API key",
     baseUrl: "Base URL",
     chatModel: "Chat model",
     embeddingModel: "Embedding model",

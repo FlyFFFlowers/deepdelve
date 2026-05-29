@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 
 export type ModelSettings = {
+  apiKey: string;
   apiKeyConfigured: boolean;
   baseUrl: string;
   chatModel: string;
@@ -26,9 +27,11 @@ const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 
 export function getModelSettings(db: Database.Database): ModelSettings {
   const values = readSettings(db);
+  const apiKey = values[SETTING_KEYS.apiKey] || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY || "";
 
   return {
-    apiKeyConfigured: Boolean(values[SETTING_KEYS.apiKey] || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY),
+    apiKey,
+    apiKeyConfigured: Boolean(apiKey),
     baseUrl: values[SETTING_KEYS.baseUrl] || process.env.LLM_BASE_URL || DEFAULT_BASE_URL,
     chatModel: values[SETTING_KEYS.chatModel] || process.env.LLM_MODEL || "gpt-4o-mini",
     embeddingModel: values[SETTING_KEYS.embeddingModel] || process.env.EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODEL,

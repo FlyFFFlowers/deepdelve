@@ -60,6 +60,7 @@ export interface LocaleMessages {
     failSendMessage: string;
     failGetSettings: string;
     failSaveSettings: string;
+    failReachSettingsService: string;
   };
   settings: {
     heading: string;
@@ -68,6 +69,8 @@ export interface LocaleMessages {
     apiKeyPlaceholder: string;
     apiKeyConfigured: string;
     apiKeyMissing: string;
+    showApiKey: string;
+    hideApiKey: string;
     baseUrl: string;
     chatModel: string;
     embeddingModel: string;
