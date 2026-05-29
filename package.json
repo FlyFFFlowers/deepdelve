@@ -8,6 +8,7 @@
     "typecheck": "turbo typecheck",
     "test": "turbo test",
     "clean": "turbo clean",
+    "stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./stop.ps1",
     "start:api": "pnpm --filter @deepdelve/api dev",
     "start:web": "pnpm --filter web dev",
     "start": "concurrently -n api,web -c blue,green \"pnpm start:api\" \"pnpm start:web\""
