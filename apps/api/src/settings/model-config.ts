@@ -5,25 +5,21 @@ export type ModelSettings = {
   apiKeyConfigured: boolean;
   baseUrl: string;
   chatModel: string;
-  embeddingModel: string;
 };
 
 export type ModelSettingsInput = {
   apiKey?: string;
   baseUrl?: string;
   chatModel?: string;
-  embeddingModel?: string;
 };
 
 const SETTING_KEYS = {
   apiKey: "llm.apiKey",
   baseUrl: "llm.baseUrl",
   chatModel: "llm.chatModel",
-  embeddingModel: "llm.embeddingModel",
 } as const;
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 
 export function getModelSettings(db: Database.Database): ModelSettings {
   const values = readSettings(db);
@@ -34,7 +30,6 @@ export function getModelSettings(db: Database.Database): ModelSettings {
     apiKeyConfigured: Boolean(apiKey),
     baseUrl: values[SETTING_KEYS.baseUrl] || process.env.LLM_BASE_URL || DEFAULT_BASE_URL,
     chatModel: values[SETTING_KEYS.chatModel] || process.env.LLM_MODEL || "gpt-4o-mini",
-    embeddingModel: values[SETTING_KEYS.embeddingModel] || process.env.EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODEL,
   };
 }
 
@@ -50,9 +45,6 @@ export function updateModelSettings(db: Database.Database, input: ModelSettingsI
   }
   if (typeof input.chatModel === "string" && input.chatModel.trim()) {
     updates.push([SETTING_KEYS.chatModel, input.chatModel.trim()]);
-  }
-  if (typeof input.embeddingModel === "string" && input.embeddingModel.trim()) {
-    updates.push([SETTING_KEYS.embeddingModel, input.embeddingModel.trim()]);
   }
 
   const stmt = db.prepare(
@@ -91,8 +83,5 @@ function applyModelSettingsToEnv(values: Record<string, string>): void {
   }
   if (values[SETTING_KEYS.chatModel]) {
     process.env.LLM_MODEL = values[SETTING_KEYS.chatModel];
-  }
-  if (values[SETTING_KEYS.embeddingModel]) {
-    process.env.EMBEDDING_MODEL = values[SETTING_KEYS.embeddingModel];
   }
 }

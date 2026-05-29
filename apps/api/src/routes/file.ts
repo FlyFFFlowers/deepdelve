@@ -3,9 +3,9 @@ import multer from "multer";
 import { v4 as uuid } from "uuid";
 import path from "node:path";
 import fs from "node:fs";
-import { buildKnowledgeChunks, insertKnowledgeChunks } from "@deepdelve/memory";
 import { extractFileText } from "@deepdelve/tools";
 import { getDb } from "../db/database.js";
+import { indexTaskFileSource } from "../rag/index.js";
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -71,21 +71,11 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
      now,
    );
 
-  const knowledgeChunks = await buildKnowledgeChunks({
-    fileId,
-    taskId: null,
-    sourceType: "file",
-    sourceTitle: req.file.originalname,
-    sourceUrl: "",
+  await indexTaskFileSource(db, fileId, {
+    title: req.file.originalname,
+    url: "",
     content: contentText,
-    now,
-    metadata: {
-      mimeType: req.file.mimetype,
-      originalName: req.file.originalname,
-    },
   });
-
-  insertKnowledgeChunks(db, knowledgeChunks);
 
   res.status(201).json({
     id: fileId,

@@ -7,7 +7,6 @@ const ModelSettingsSchema = z.object({
   apiKey: z.string().optional(),
   baseUrl: z.string().min(1).optional(),
   chatModel: z.string().min(1).optional(),
-  embeddingModel: z.string().min(1).optional(),
 });
 
 const router = Router();

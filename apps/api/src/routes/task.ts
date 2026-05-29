@@ -2,10 +2,9 @@ import { Router, type Request, type Response } from "express";
 import { v4 as uuid } from "uuid";
 import { getDb } from "../db/database.js";
 import { CreateTaskSchema, ChatMessageSchema } from "../schemas.js";
-import { runAgent, writeFollowUpAnswer } from "@deepdelve/agent-core";
+import { renderReportMarkdown, runAgent, writeFollowUpAnswer } from "@deepdelve/agent-core";
 import { searchWeb, fetchUrlContent, readFileContent } from "@deepdelve/tools";
-import { ConversationMemory } from "@deepdelve/memory";
-import { indexTaskWebSource, retrieveTaskContext } from "../rag/index.js";
+import { deleteTaskRagArtifacts, indexTaskWebSource, retrieveTaskContext } from "../rag/index.js";
 
 const router = Router();
 
@@ -32,6 +31,7 @@ router.post("/", async (req: Request, res: Response) => {
   const { question, files: fileIds } = parsed.data;
   const taskId = uuid();
   const now = new Date().toISOString();
+  let stepIndex = 0;
 
   const db = getDb();
   db.prepare(
@@ -105,21 +105,38 @@ router.post("/", async (req: Request, res: Response) => {
       sendSSE(taskId, "status", { status, message });
     },
     (step) => {
+      db.prepare(
+        `INSERT INTO steps (id, task_id, step_index, type, input, output, tool_name, tool_args, tool_result, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        uuid(),
+        taskId,
+        stepIndex++,
+        step.type,
+        step.thought || step.content || null,
+        step.content || step.toolResult || null,
+        step.toolCall?.name || null,
+        step.toolCall ? JSON.stringify(step.toolCall.args) : null,
+        step.toolResult || null,
+        new Date().toISOString(),
+      );
       sendSSE(taskId, "step", step);
     },
     taskId,
   )
     .then((report) => {
       const db2 = getDb();
+      const persistedReport = report.markdown || renderReportMarkdown(report);
+
       db2
         .prepare("UPDATE tasks SET report = ?, sources = ?, status = 'done', updated_at = ? WHERE id = ?")
         .run(
-          report.summary ? `# ${report.title}\n\n${report.summary}\n\n${report.sections.map((s) => `## ${s.heading}\n${s.content}`).join("\n\n")}` : "",
+          persistedReport,
           JSON.stringify(report.sources),
           new Date().toISOString(),
           taskId,
         );
-      sendSSE(taskId, "done", { taskId, report });
+      sendSSE(taskId, "done", { taskId, report: persistedReport });
     })
     .catch((error) => {
       const db2 = getDb();
@@ -141,10 +158,30 @@ router.get("/:id", (req: Request, res: Response) => {
   }
 
   const messages = db.prepare("SELECT * FROM messages WHERE task_id = ? ORDER BY created_at ASC").all(req.params.id);
+  const steps = db.prepare("SELECT * FROM steps WHERE task_id = ? ORDER BY step_index ASC, created_at ASC").all(req.params.id) as Array<{
+    type: string;
+    input: string | null;
+    output: string | null;
+    tool_name: string | null;
+    tool_args: string | null;
+    tool_result: string | null;
+  }>;
 
   res.json({
     ...task,
     sources: task.sources ? JSON.parse(task.sources as string) : [],
+    steps: steps.map((step) => ({
+      type: String(step.type),
+      thought: step.input ? String(step.input) : undefined,
+      toolCall: step.tool_name
+        ? {
+            name: String(step.tool_name),
+            args: step.tool_args ? JSON.parse(String(step.tool_args)) as Record<string, unknown> : {},
+          }
+        : undefined,
+      toolResult: step.tool_result ? String(step.tool_result) : undefined,
+      content: step.output ? String(step.output) : undefined,
+    })),
     messages,
   });
 });
@@ -240,6 +277,9 @@ router.post("/:id/chat", async (req: Request, res: Response) => {
 // DELETE /api/tasks/:id
 router.delete("/:id", (req: Request, res: Response) => {
   const db = getDb();
+  const taskFileIds = db.prepare("SELECT file_id FROM task_files WHERE task_id = ?").all(req.params.id) as { file_id: string }[];
+  deleteTaskRagArtifacts(req.params.id, taskFileIds.map((row) => row.file_id));
+  db.prepare("DELETE FROM task_files WHERE task_id = ?").run(req.params.id);
   db.prepare("DELETE FROM messages WHERE task_id = ?").run(req.params.id);
   db.prepare("DELETE FROM steps WHERE task_id = ?").run(req.params.id);
   db.prepare("DELETE FROM tasks WHERE id = ?").run(req.params.id);

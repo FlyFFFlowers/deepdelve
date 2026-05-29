@@ -1,5 +1,5 @@
 import express from "express";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
@@ -24,17 +24,19 @@ describe("file upload route", () => {
     }
   });
 
-  it("stores uploaded files and indexes knowledge chunks", async () => {
+  it("stores uploaded files and persists a llamaindex file index", async () => {
     tempDir = await mkdtemp(path.join(tmpdir(), "deepdelve-api-"));
     const uploadDir = path.join(tempDir, "uploads");
     const dbPath = path.join(tempDir, "agent.db");
     const sourceFile = path.join(tempDir, "notes.md");
+    const llamaIndexDir = path.join(tempDir, "llamaindex");
 
     await mkdir(uploadDir, { recursive: true });
     await writeFile(sourceFile, "# Notes\n\nImportant retrieved fact from the file.");
 
     process.env.DB_PATH = dbPath;
     process.env.UPLOAD_DIR = uploadDir;
+    process.env.LLAMAINDEX_STORE_DIR = llamaIndexDir;
 
     const app = createTestApp();
     const response = await request(app).post("/api/files/upload").attach("file", sourceFile);
@@ -43,10 +45,9 @@ describe("file upload route", () => {
 
     const db = getDb();
     const fileRow = db.prepare("SELECT * FROM files WHERE id = ?").get(response.body.id) as { original_name: string } | undefined;
-    const chunkRows = db.prepare("SELECT * FROM knowledge_chunks WHERE file_id = ?").all(response.body.id) as { source_type: string }[];
+    const persistedVectorStore = path.join(llamaIndexDir, "files", response.body.id, "vector_store.json");
 
     expect(fileRow?.original_name).toBe("notes.md");
-    expect(chunkRows.length).toBeGreaterThan(0);
-    expect(chunkRows.every((row) => row.source_type === "file")).toBe(true);
+    await expect(access(persistedVectorStore)).resolves.toBeUndefined();
   });
 });

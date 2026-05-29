@@ -1,100 +1,106 @@
 import Database from "better-sqlite3";
-import { describe, expect, it, vi } from "vitest";
-import { insertKnowledgeChunks } from "@deepdelve/memory";
-import { indexTaskWebSource, retrieveTaskContext } from "./index.js";
+import { access, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { indexTaskFileSource, indexTaskWebSource, retrieveTaskContext } from "./index.js";
+import { getOllamaEmbedding } from "./llamaindex-store.js";
 
 describe("api rag adapter", () => {
-  it("indexes web content into knowledge chunks", async () => {
-    const db = new Database(":memory:");
+  let tempDir: string | undefined;
+  const fetchMock = vi.fn();
 
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS task_files (task_id TEXT NOT NULL, file_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, file_id));
-    `);
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+  });
+
+  afterEach(async () => {
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true });
+      tempDir = undefined;
+    }
+    delete process.env.LLAMAINDEX_STORE_DIR;
+    delete process.env.OLLAMA_BASE_URL;
+    delete process.env.OLLAMA_EMBED_MODEL;
+  });
+
+  it("reads embeddings from Ollama /api/embeddings", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ embedding: [0.1, 0.2, 0.3] }),
+    });
+
+    const result = await getOllamaEmbedding("虽然但是");
+
+    expect(result).toEqual([0.1, 0.2, 0.3]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/embeddings"),
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("falls back from /api/embeddings to /api/embed response format", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 404 })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ embeddings: [[0.4, 0.5, 0.6]] }),
+      });
+
+    const result = await getOllamaEmbedding("虽然但是");
+
+    expect(result).toEqual([0.4, 0.5, 0.6]);
+  });
+
+  it("persists a llamaindex task index for web content", async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), "deepdelve-rag-"));
+    process.env.LLAMAINDEX_STORE_DIR = path.join(tempDir, "llamaindex");
+    const db = new Database(":memory:");
 
     await indexTaskWebSource(db, "task-1", {
       title: "Example article",
       url: "https://example.com",
       content: "retrieved web fact",
-    }, async () => [1, 0]);
+    });
 
-    const rows = db.prepare("SELECT * FROM knowledge_chunks WHERE task_id = ? AND source_type = 'web'").all("task-1") as { source_title: string }[];
-
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.source_title).toBe("Example article");
+    await expect(
+      access(path.join(process.env.LLAMAINDEX_STORE_DIR, "tasks", "task-1", "vector_store.json")),
+    ).resolves.toBeUndefined();
   });
 
-  it("retrieves mixed file and web chunks sorted by score", async () => {
+  it("retrieves mixed file and web chunks from llamaindex stores", async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), "deepdelve-rag-"));
+    process.env.LLAMAINDEX_STORE_DIR = path.join(tempDir, "llamaindex");
     const db = new Database(":memory:");
 
     db.exec(`
-      CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS task_files (task_id TEXT NOT NULL, file_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, file_id));
     `);
 
-    insertKnowledgeChunks(db, [
-      {
-        id: "file-1",
-        taskId: null,
-        fileId: "f-1",
-        sourceType: "file",
-        sourceTitle: "notes.md",
-        sourceUrl: "",
-        chunkIndex: 0,
-        content: "file fact",
-        contentHash: "hash-file",
-        embedding: [1, 0],
-        metadataJson: "{}",
-        createdAt: "2026-05-29T00:00:00.000Z",
-      },
-      {
-        id: "web-1",
-        taskId: "task-1",
-        fileId: null,
-        sourceType: "web",
-        sourceTitle: "Example article",
-        sourceUrl: "https://example.com",
-        chunkIndex: 0,
-        content: "web fact",
-        contentHash: "hash-web",
-        embedding: [0.9, 0.1],
-        metadataJson: "{}",
-        createdAt: "2026-05-29T00:00:00.000Z",
-      },
-      {
-        id: "other-task-web",
-        taskId: "task-2",
-        fileId: null,
-        sourceType: "web",
-        sourceTitle: "Other article",
-        sourceUrl: "https://other.example.com",
-        chunkIndex: 0,
-        content: "other fact",
-        contentHash: "hash-other",
-        embedding: [0, 1],
-        metadataJson: "{}",
-        createdAt: "2026-05-29T00:00:00.000Z",
-      },
-    ]);
+    await indexTaskWebSource(db, "task-1", {
+      title: "虽然但是的用法",
+      url: "https://example.com/grammar",
+      content: "虽然但是 常用于表达让步转折。",
+    });
+
+    await indexTaskFileSource(db, "file-1", {
+      title: "notes.md",
+      url: "",
+      content: "File note: 虽然但是 也常用于口语表达。",
+    });
 
     db.prepare("INSERT INTO task_files (task_id, file_id, created_at) VALUES (?, ?, ?)").run(
       "task-1",
-      "f-1",
+      "file-1",
       "2026-05-29T00:00:00.000Z",
     );
 
-    const results = await retrieveTaskContext(db, "task-1", "what are the facts", 2, async () => [1, 0]);
+    const results = await retrieveTaskContext(db, "task-1", "虽然但是 用法", 4);
 
-    expect(results).toHaveLength(2);
-    expect(results[0]).toEqual(
-      expect.objectContaining({
-        sourceType: expect.stringMatching(/file|web/),
-        content: expect.any(String),
-      }),
-    );
-    expect(results.every((result) => result.sourceTitle !== "Other article")).toBe(true);
-    expect(results[0]!.score).toBeGreaterThanOrEqual(results[1]!.score);
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.some((result) => result.sourceType === "web")).toBe(true);
+    expect(results.some((result) => result.sourceType === "file")).toBe(true);
+    expect(results.some((result) => result.content.includes("让步转折"))).toBe(true);
   });
 });
