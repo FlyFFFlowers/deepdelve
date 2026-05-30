@@ -8,6 +8,7 @@ dist
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/llamaindex/
 data/uploads/*
 !data/uploads/.gitkeep
 **.tex
