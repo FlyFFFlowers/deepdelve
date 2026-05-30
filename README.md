@@ -48,8 +48,10 @@ PORT=3001
 OPENAI_API_KEY=sk-your-key-here
 LLM_BASE_URL=https://api.openai.com/v1
 LLM_MODEL=gpt-4o-mini
-SEARCH_ENGINE=bing      # bing | duckduckgo | tavily | serpapi | brave
-SEARCH_API_KEY=          # tavily/serpapi/brave 需要
+SEARCH_ENGINE=auto      # auto | tavily | serpapi | brave | bing | duckduckgo
+TAVILY_API_KEY=          # tavily 需要
+BRAVE_API_KEY=           # brave 需要
+SERPAPI_API_KEY=         # serpapi 需要
 ```
 
 | 变量 | 说明 | 默认值 |
@@ -57,8 +59,10 @@ SEARCH_API_KEY=          # tavily/serpapi/brave 需要
 | `OPENAI_API_KEY` | LLM API Key | 必填 |
 | `LLM_BASE_URL` | API 地址（支持中转站） | `https://api.openai.com/v1` |
 | `LLM_MODEL` | 模型名 | `gpt-4o-mini` |
-| `SEARCH_ENGINE` | 搜索引擎 | `bing` |
-| `SEARCH_API_KEY` | 搜索 API Key | 仅付费引擎需要 |
+| `SEARCH_ENGINE` | 搜索引擎 | `auto` |
+| `TAVILY_API_KEY` | Tavily 搜索 Key | Tavily 需要 |
+| `BRAVE_API_KEY` | Brave 搜索 Key | Brave 需要 |
+| `SERPAPI_API_KEY` | SerpAPI 搜索 Key | SerpAPI 需要 |
 | `PORT` | 后端端口 | `3001` |
 
 ## 项目结构
