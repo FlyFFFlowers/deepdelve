@@ -33,7 +33,7 @@ describe("runAgent", () => {
     await runAgent(
       "research goal",
       {
-        webSearch: async () => [{ title: "Example", url: "https://example.com", snippet: "snippet" }],
+        webSearch: async () => [{ title: "Test query example", url: "https://example.com", snippet: "snippet" }],
         fetchUrl: async () => "full fetched content",
         readFile: async () => "",
         indexSource,
@@ -62,9 +62,39 @@ describe("runAgent", () => {
     await runAgent(
       "research goal",
       {
-        webSearch: async () => [{ title: "Example", url: "https://example.com", snippet: "snippet" }],
+        webSearch: async () => [{ title: "Test query example", url: "https://example.com", snippet: "snippet" }],
         fetchUrl: async () => "full fetched content",
         readFile: async () => "",
+      } as never,
+      [],
+    );
+
+    expect(analyzeMock).toHaveBeenCalled();
+    const analyzeInput = analyzeMock.mock.calls.at(-1)?.[2]?.join("\n") ?? "";
+
+    expect(analyzeInput).toContain("full fetched content");
+    expect(analyzeInput).toContain("https://example.com");
+  });
+
+  it("keeps fetched source content when indexing fails", async () => {
+    const { runAgent } = await import("./loop.js");
+
+    planMock.mockResolvedValue({
+      overallApproach: "test approach",
+      subQuestions: [{ question: "sub question", searchQueries: ["test query"] }],
+    });
+    analyzeMock.mockResolvedValue([{ heading: "Analysis", content: "analysis" }]);
+    writeReportMock.mockResolvedValue("# Report");
+
+    await runAgent(
+      "research goal",
+      {
+        webSearch: async () => [{ title: "Test query example", url: "https://example.com", snippet: "snippet" }],
+        fetchUrl: async () => "full fetched content",
+        readFile: async () => "",
+        indexSource: async () => {
+          throw new Error("index unavailable");
+        },
       } as never,
       [],
     );
@@ -89,7 +119,7 @@ describe("runAgent", () => {
     await runAgent(
       "research goal",
       {
-        webSearch: async () => [{ title: "Example", url: "https://example.com", snippet: "snippet" }],
+        webSearch: async () => [{ title: "Test query example", url: "https://example.com", snippet: "snippet" }],
         fetchUrl: async () => "full 5000-char source dump",
         readFile: async () => "full file content",
         retrieveContext: async () => [
@@ -188,5 +218,34 @@ describe("runAgent", () => {
 
     expect(fetchUrl).toHaveBeenCalledTimes(1);
     expect(fetchUrl).toHaveBeenCalledWith("https://example.cn/grammar");
+  });
+
+  it("filters unrelated search results that do not match query terms", async () => {
+    const { runAgent } = await import("./loop.js");
+
+    planMock.mockResolvedValue({
+      overallApproach: "中文分析",
+      subQuestions: [{ question: "市场", searchQueries: ["AI编码代理 用户痛点"] }],
+    });
+    analyzeMock.mockResolvedValue([{ heading: "分析", content: "内容" }]);
+    writeReportMock.mockResolvedValue("# 报告");
+
+    const fetchUrl = vi.fn(async () => "正文");
+
+    await runAgent(
+      "AI编码代理",
+      {
+        webSearch: async () => [
+          { title: "Kosovo homework answer", url: "https://www.chegg.com/homework-help/question", snippet: "peace support operations" },
+          { title: "AI编码代理用户痛点分析", url: "https://example.cn/ai-coding-agent", snippet: "AI编码代理 用户痛点" },
+        ],
+        fetchUrl,
+        readFile: async () => "",
+      } as never,
+      [],
+    );
+
+    expect(fetchUrl).toHaveBeenCalledTimes(1);
+    expect(fetchUrl).toHaveBeenCalledWith("https://example.cn/ai-coding-agent");
   });
 });

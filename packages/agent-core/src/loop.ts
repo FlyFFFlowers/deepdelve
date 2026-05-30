@@ -125,18 +125,6 @@ export async function runAgent(
               content: `Fetched ${result.url} with ${content.length} characters of content`,
             });
 
-            await deps.indexSource?.({
-              taskId,
-              sourceType: "web",
-              title: result.title,
-              sourceUrl: result.url,
-              content,
-            });
-            onStep?.({
-              type: "write",
-              content: `Indexed web source for retrieval: ${result.title}`,
-            });
-
             ctx.collectedContent.push([
               `[Web Source]`,
               `Title: ${result.title}`,
@@ -151,11 +139,30 @@ export async function runAgent(
               snippet: result.snippet,
             });
 
+            try {
+              await deps.indexSource?.({
+                taskId,
+                sourceType: "web",
+                title: result.title,
+                sourceUrl: result.url,
+                content,
+              });
+              onStep?.({
+                type: "write",
+                content: `Indexed web source for retrieval: ${result.title}`,
+              });
+            } catch (error) {
+              onStep?.({
+                type: "error",
+                content: `Failed to index source for retrieval: ${result.url} (${formatErrorMessage(error)})`,
+              });
+            }
+
             stepCount++;
-          } catch {
+          } catch (error) {
             onStep?.({
               type: "error",
-              content: `Failed to fetch: ${result.url}`,
+              content: `Failed to fetch: ${result.url} (${formatErrorMessage(error)})`,
             });
           }
         }
@@ -206,7 +213,7 @@ export async function runAgent(
     }
 
     onStep?.({ type: "write", content: `Collected ${ctx.collectedContent.length} raw context documents before retrieval` });
-    const retrievedChunks = await deps.retrieveContext?.({ taskId, query: goal, topK: 8 }) ?? [];
+    const retrievedChunks = await retrieveContextSafely(deps, taskId, goal, onStep);
     onStep?.({ type: "write", content: `Retrieved ${retrievedChunks.length} context chunks from vector store` });
 
     if (retrievedChunks.length > 0) {
@@ -279,16 +286,44 @@ function formatRetrievedChunk(chunk: RetrievedContextChunk): string {
   ].join("\n");
 }
 
+async function retrieveContextSafely(
+  deps: AgentDependencies,
+  taskId: string | undefined,
+  goal: string,
+  onStep?: StepCallback,
+): Promise<RetrievedContextChunk[]> {
+  try {
+    return await deps.retrieveContext?.({ taskId, query: goal, topK: 8 }) ?? [];
+  } catch (error) {
+    onStep?.({
+      type: "error",
+      content: `Failed to retrieve context from vector store (${formatErrorMessage(error)})`,
+    });
+    return [];
+  }
+}
+
+function formatErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message.trim().length > 0
+    ? error.message
+    : "Unknown error";
+}
+
 function isRelevantSearchResult(
   query: string,
   result: { title: string; url: string; snippet: string },
 ): boolean {
   const haystack = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
   const originalHaystack = `${result.title}${result.snippet}${result.url}`;
-  const queryTerms = extractChineseTerms(query);
+  const queryTerms = extractQueryTerms(query);
+
+  if (queryTerms.length > 0 && !queryTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+    return false;
+  }
 
   if (prefersChinese(query)) {
-    if (queryTerms.length > 0 && /[\u4e00-\u9fff]/.test(originalHaystack) && !queryTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+    const chineseTerms = extractChineseTerms(query);
+    if (chineseTerms.length > 0 && /[\u4e00-\u9fff]/.test(originalHaystack) && !chineseTerms.some((term) => haystack.includes(term.toLowerCase()))) {
       return false;
     }
   }
@@ -302,8 +337,28 @@ function isRelevantSearchResult(
   return true;
 }
 
+function extractQueryTerms(query: string): string[] {
+  const chineseTerms = extractChineseTerms(query);
+  const latinTerms = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((term) => term.length >= 3 && !SEARCH_STOP_WORDS.has(term));
+
+  return Array.from(new Set([...chineseTerms, ...latinTerms]));
+}
+
 function extractChineseTerms(query: string): string[] {
   const matches = query.match(/[\u4e00-\u9fff]{2,}/g) || [];
 
   return Array.from(new Set(matches));
 }
+
+const SEARCH_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "into",
+  "about",
+]);

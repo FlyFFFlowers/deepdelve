@@ -141,7 +141,7 @@ async function searchBrave(
 }
 
 async function searchBing(query: string): Promise<SearchResult[]> {
-  const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
+  const url = `https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
   const response = await fetch(url, {
     headers: {
       "User-Agent":
@@ -151,44 +151,41 @@ async function searchBing(query: string): Promise<SearchResult[]> {
   });
 
   if (!response.ok) {
-    return [
-      {
-        title: "Search unavailable",
-        url: "",
-        snippet: `Bing returned HTTP ${response.status}.`,
-      },
-    ];
+    return [];
   }
 
-  const html = await response.text();
+  const xml = await response.text();
   const { load } = await import("cheerio");
-  const $ = load(html);
+  const $ = load(xml, { xmlMode: true });
 
   const results: SearchResult[] = [];
 
-  // Bing result selectors
-  $("li.b_algo, .b_algo").each((_, el) => {
-    const titleEl = $(el).find("h2 a").first();
-    const title = titleEl.text().trim();
-    const url = titleEl.attr("href") || "";
-    const snippet = $(el).find(".b_caption p, .b_lineclamp2").first().text().trim();
+  $("item").each((_, el) => {
+    const title = $(el).find("title").first().text().trim();
+    const url = $(el).find("link").first().text().trim();
+    const snippet = $(el).find("description").first().text().trim();
 
-    if (title && url) {
+    if (title && isSearchResultUrl(url)) {
       results.push({ title, url, snippet });
     }
   });
 
   if (results.length === 0) {
-    return [
-      {
-        title: `Search: ${query}`,
-        url: `https://www.bing.com/search?q=${encodeURIComponent(query)}`,
-        snippet: "No results extracted from Bing.",
-      },
-    ];
+    return [];
   }
 
   return results.slice(0, 5);
+}
+
+function isSearchResultUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+
+    return !/(^|\.)bing\.com$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
@@ -201,7 +198,7 @@ async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
   });
 
   if (!response.ok) {
-    return [{ title: "Search unavailable", url: "", snippet: "DuckDuckGo returned an error. Try setting SEARCH_ENGINE=tavily and SEARCH_API_KEY." }];
+    return [];
   }
 
   const html = await response.text();
@@ -210,25 +207,38 @@ async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
 
   const results: SearchResult[] = [];
   $(".result").each((_, el) => {
-    const title = $(el).find(".result__title").text().trim();
+    const linkEl = $(el).find(".result__a").first();
+    const title = $(el).find(".result__title").text().trim() || linkEl.text().trim();
     const snippet = $(el).find(".result__snippet").text().trim();
-    const linkEl = $(el).find(".result__url");
-    let url = linkEl.text().trim() || linkEl.attr("href") || "";
+    const displayUrl = $(el).find(".result__url").text().trim();
+    const url = normalizeDuckDuckGoUrl(linkEl.attr("href") || displayUrl);
 
-    if (title) {
+    if (title && url) {
       results.push({ title, url, snippet });
     }
   });
 
   if (results.length === 0) {
-    return [
-      {
-        title: `Search: ${query}`,
-        url: `https://duckduckgo.com/?q=${encodeURIComponent(query)}`,
-        snippet: "No results extracted. Please configure a search API key (Tavily, SerpAPI, or Brave).",
-      },
-    ];
+    return [];
   }
 
   return results.slice(0, 5);
+}
+
+function normalizeDuckDuckGoUrl(rawUrl: string): string {
+  if (!rawUrl) return "";
+
+  try {
+    const parsed = new URL(rawUrl, "https://duckduckgo.com");
+    const uddg = parsed.searchParams.get("uddg");
+    if (uddg) return decodeURIComponent(uddg);
+
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    // Ignore malformed result URLs.
+  }
+
+  return "";
 }
