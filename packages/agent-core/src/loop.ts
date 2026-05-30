@@ -231,6 +231,11 @@ export async function runAgent(
       onStep?.({ type: "write", content: `Using ${ctx.collectedContent.length} deduplicated retrieved chunks for analysis` });
     } else {
       onStep?.({ type: "write", content: `No retrieved chunks found, falling back to ${ctx.collectedContent.length} collected source documents` });
+      if (ctx.collectedContent.length > 0) {
+        ctx.collectedContent.unshift(
+          "[Evidence Notice]\nVector retrieval returned no chunks. Treat the collected source documents as broad raw evidence and mark unsupported claims with [信息不足].",
+        );
+      }
     }
 
     // Step 4: Analyze
@@ -316,14 +321,19 @@ function isRelevantSearchResult(
   const haystack = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
   const originalHaystack = `${result.title}${result.snippet}${result.url}`;
   const queryTerms = extractQueryTerms(query);
+  const score = scoreSearchResult(queryTerms, result);
 
-  if (queryTerms.length > 0 && !queryTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+  if (queryTerms.length > 0 && score <= 0 && !queryTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+    return false;
+  }
+
+  if (queryTerms.length >= 2 && score < -1) {
     return false;
   }
 
   if (prefersChinese(query)) {
     const chineseTerms = extractChineseTerms(query);
-    if (chineseTerms.length > 0 && /[\u4e00-\u9fff]/.test(originalHaystack) && !chineseTerms.some((term) => haystack.includes(term.toLowerCase()))) {
+    if (chineseTerms.length > 0 && /[\u4e00-\u9fff]/.test(originalHaystack) && score <= 0 && !chineseTerms.some((term) => haystack.includes(term.toLowerCase()))) {
       return false;
     }
   }
@@ -335,6 +345,52 @@ function isRelevantSearchResult(
   }
 
   return true;
+}
+
+function scoreSearchResult(
+  queryTerms: string[],
+  result: { title: string; url: string; snippet: string },
+): number {
+  const title = result.title.toLowerCase();
+  const snippet = result.snippet.toLowerCase();
+  const url = result.url.toLowerCase();
+  const hostname = getHostname(result.url);
+  let score = 0;
+
+  for (const term of queryTerms) {
+    const normalizedTerm = term.toLowerCase();
+    if (title.includes(normalizedTerm)) score += 2;
+    if (snippet.includes(normalizedTerm)) score += 1;
+    if (url.includes(normalizedTerm)) score += 1;
+  }
+
+  if (isGenericLandingPage(result.url) && score < 4) {
+    score -= 2;
+  }
+
+  if (hostname && GENERIC_SOURCE_HOSTS.has(hostname) && score < 4) {
+    score -= 1;
+  }
+
+  return score;
+}
+
+function getHostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function isGenericLandingPage(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return path === "" || path === "/";
+  } catch {
+    return false;
+  }
 }
 
 function extractQueryTerms(query: string): string[] {
@@ -349,8 +405,22 @@ function extractQueryTerms(query: string): string[] {
 
 function extractChineseTerms(query: string): string[] {
   const matches = query.match(/[\u4e00-\u9fff]{2,}/g) || [];
+  const expandedTerms = new Set<string>();
 
-  return Array.from(new Set(matches));
+  for (const match of matches) {
+    expandedTerms.add(match);
+
+    if (match.length > 4) {
+      for (let i = 0; i < match.length - 1; i += 2) {
+        const chunk = match.slice(i, i + 2);
+        if (chunk.length === 2) {
+          expandedTerms.add(chunk);
+        }
+      }
+    }
+  }
+
+  return Array.from(expandedTerms);
 }
 
 const SEARCH_STOP_WORDS = new Set([
@@ -361,4 +431,10 @@ const SEARCH_STOP_WORDS = new Set([
   "from",
   "into",
   "about",
+]);
+
+const GENERIC_SOURCE_HOSTS = new Set([
+  "github.com",
+  "play.google.com",
+  "gov.cn",
 ]);

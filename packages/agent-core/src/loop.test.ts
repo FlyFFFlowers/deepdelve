@@ -248,4 +248,33 @@ describe("runAgent", () => {
     expect(fetchUrl).toHaveBeenCalledTimes(1);
     expect(fetchUrl).toHaveBeenCalledWith("https://example.cn/ai-coding-agent");
   });
+
+  it("filters generic landing pages when stronger evidence is required", async () => {
+    const { runAgent } = await import("./loop.js");
+
+    planMock.mockResolvedValue({
+      overallApproach: "中文分析",
+      subQuestions: [{ question: "市场", searchQueries: ["GitHub Copilot 市场份额 中国"] }],
+    });
+    analyzeMock.mockResolvedValue([{ heading: "分析", content: "内容" }]);
+    writeReportMock.mockResolvedValue("# 报告");
+
+    const fetchUrl = vi.fn(async () => "正文");
+
+    await runAgent(
+      "AI coding agent 市场机会",
+      {
+        webSearch: async () => [
+          { title: "GitHub", url: "https://github.com/", snippet: "Build software better, together." },
+          { title: "GitHub Copilot 中国市场分析", url: "https://example.cn/copilot-market", snippet: "GitHub Copilot 市场份额 中国 开发者" },
+        ],
+        fetchUrl,
+        readFile: async () => "",
+      } as never,
+      [],
+    );
+
+    expect(fetchUrl).toHaveBeenCalledTimes(1);
+    expect(fetchUrl).toHaveBeenCalledWith("https://example.cn/copilot-market");
+  });
 });
