@@ -102,7 +102,7 @@ router.post("/", async (req: Request, res: Response) => {
         new Date().toISOString(),
         taskId,
       );
-      sendSSE(taskId, "status", { status, message });
+      sendSSE(taskId, "status", { status, message: localizeStatusMessage(status, message) });
     },
     (step) => {
       db.prepare(
@@ -140,10 +140,11 @@ router.post("/", async (req: Request, res: Response) => {
     })
     .catch((error) => {
       const db2 = getDb();
+      const userFacingError = formatTaskExecutionError(error);
       db2
         .prepare("UPDATE tasks SET status = 'failed', updated_at = ? WHERE id = ?")
         .run(new Date().toISOString(), taskId);
-      sendSSE(taskId, "error", { taskId, error: String(error) });
+      sendSSE(taskId, "error", { taskId, error: userFacingError });
     });
 });
 
@@ -250,13 +251,19 @@ router.post("/:id/chat", async (req: Request, res: Response) => {
     .prepare("SELECT role, content FROM messages WHERE task_id = ? ORDER BY created_at DESC LIMIT 6")
     .all(taskId) as { role: string; content: string }[];
 
-  const retrievedContext = await retrieveTaskContext(db, taskId, message, 6);
-  const replyContent = await writeFollowUpAnswer({
-    question: message,
-    report: String(task.report || ""),
-    retrievedContext,
-    recentMessages: recentMessages.reverse(),
-  });
+  let replyContent = "";
+  try {
+    const retrievedContext = await retrieveTaskContext(db, taskId, message, 6);
+    replyContent = await writeFollowUpAnswer({
+      question: message,
+      report: String(task.report || ""),
+      retrievedContext,
+      recentMessages: recentMessages.reverse(),
+    });
+  } catch (error) {
+    res.status(503).json({ error: formatTaskExecutionError(error, "追问检索失败。") });
+    return;
+  }
 
   const replyId = uuid();
   db.prepare("INSERT INTO messages (id, task_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)").run(
@@ -287,3 +294,32 @@ router.delete("/:id", (req: Request, res: Response) => {
 });
 
 export default router;
+
+function localizeStatusMessage(status: string, fallbackMessage: string): string {
+  switch (status) {
+    case "planning":
+      return "正在分析问题并生成研究计划...";
+    case "searching":
+      return "正在检索资料并收集上下文...";
+    case "analyzing":
+      return "正在分析已收集的信息...";
+    case "writing":
+      return "正在生成最终报告...";
+    case "done":
+      return "报告已生成完成。";
+    case "failed":
+      return formatTaskExecutionError(fallbackMessage, "任务执行失败。");
+    default:
+      return fallbackMessage;
+  }
+}
+
+function formatTaskExecutionError(error: unknown, prefix: string = "任务执行失败。"):
+string {
+  const detail = error instanceof Error && error.message.trim().length > 0
+    ? error.message
+    : typeof error === "string" && error.trim().length > 0
+      ? error
+      : "未知错误";
+  return `${prefix}${detail}`;
+}

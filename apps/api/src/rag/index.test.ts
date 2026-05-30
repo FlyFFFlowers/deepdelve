@@ -57,6 +57,10 @@ describe("api rag adapter", () => {
     tempDir = await mkdtemp(path.join(tmpdir(), "deepdelve-rag-"));
     process.env.LLAMAINDEX_STORE_DIR = path.join(tempDir, "llamaindex");
     const db = new Database(":memory:");
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ embedding: [0.1, 0.2, 0.3] }),
+    });
 
     await indexTaskWebSource(db, "task-1", {
       title: "Example article",
@@ -73,6 +77,10 @@ describe("api rag adapter", () => {
     tempDir = await mkdtemp(path.join(tmpdir(), "deepdelve-rag-"));
     process.env.LLAMAINDEX_STORE_DIR = path.join(tempDir, "llamaindex");
     const db = new Database(":memory:");
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ embedding: [0.1, 0.2, 0.3] }),
+    });
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS task_files (task_id TEXT NOT NULL, file_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, file_id));

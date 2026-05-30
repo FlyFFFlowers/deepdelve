@@ -1,9 +1,10 @@
 import type Database from "better-sqlite3";
 import { createHash } from "node:crypto";
-import { getApiKey, getBaseUrl } from "@deepdelve/agent-core";
 import { chunkText } from "./chunking.js";
 import { type KnowledgeChunkRecord, listKnowledgeChunksByTask } from "./knowledge-store.js";
-import { getEmbedding } from "./vector-store.js";
+
+const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
+const DEFAULT_OLLAMA_EMBED_MODEL = "nomic-embed-text";
 
 export type BuildKnowledgeChunksInput = {
   taskId?: string | null;
@@ -107,27 +108,53 @@ export async function retrieveRelevantChunks({
 }
 
 async function defaultEmbed(text: string): Promise<number[]> {
-  const apiKey = getApiKey();
-
-  if (!apiKey) {
-    return fallbackEmbedding(text);
-  }
+  const baseUrl = process.env.OLLAMA_BASE_URL || DEFAULT_OLLAMA_BASE_URL;
+  const model = process.env.OLLAMA_EMBED_MODEL || DEFAULT_OLLAMA_EMBED_MODEL;
 
   try {
-    return await getEmbedding(text, apiKey, getBaseUrl(), process.env.EMBEDDING_MODEL || "text-embedding-3-small");
-  } catch {
-    return fallbackEmbedding(text);
+    const primaryResponse = await fetch(`${baseUrl}/api/embeddings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, prompt: text }),
+    });
+
+    if (primaryResponse.ok) {
+      const data = await primaryResponse.json() as { embedding?: number[] };
+      if (Array.isArray(data.embedding)) {
+        return data.embedding;
+      }
+    }
+
+    const secondaryResponse = await fetch(`${baseUrl}/api/embed`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, input: text }),
+    });
+
+    if (!secondaryResponse.ok) {
+      throw new Error(`Ollama embedding request failed: ${secondaryResponse.status}`);
+    }
+
+    const data = await secondaryResponse.json() as {
+      embeddings?: number[][];
+      embedding?: number[];
+    };
+
+    if (Array.isArray(data.embedding)) {
+      return data.embedding;
+    }
+
+    if (Array.isArray(data.embeddings) && Array.isArray(data.embeddings[0])) {
+      return data.embeddings[0];
+    }
+
+    throw new Error("Ollama embedding response did not contain embeddings");
+  } catch (error) {
+    const detail = error instanceof Error && error.message.trim().length > 0
+      ? error.message
+      : "未知错误";
+    throw new Error(`未连接到 Ollama embedding 服务，请确认本地 Ollama 已启动且嵌入模型可用。地址：${baseUrl}，模型：${model}。详情：${detail}`);
   }
-}
-
-function fallbackEmbedding(text: string): number[] {
-  const vector = [0, 0, 0, 0, 0, 0, 0, 0];
-
-  for (let index = 0; index < text.length; index++) {
-    vector[index % vector.length] += text.charCodeAt(index);
-  }
-
-  return vector;
 }
 
 function cosineSimilarity(a: number[], b: number[]): number {

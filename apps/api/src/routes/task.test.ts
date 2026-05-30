@@ -33,12 +33,19 @@ function createTestApp(taskRouter: express.Router) {
 
 describe("task route", () => {
   let tempDir: string;
+  const fetchMock = vi.fn();
 
   beforeEach(async () => {
     tempDir = await mkdtemp(path.join(tmpdir(), "deepdelve-task-"));
     process.env.DB_PATH = path.join(tempDir, "agent.db");
     process.env.LLAMAINDEX_STORE_DIR = path.join(tempDir, "llamaindex");
     vi.resetModules();
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ embedding: [0.1, 0.2, 0.3] }),
+    });
     runAgentMock.mockClear();
     writeFollowUpAnswerMock.mockClear();
     renderReportMarkdownMock.mockClear();
@@ -113,6 +120,48 @@ describe("task route", () => {
     expect(response.status).toBe(201);
     expect(response.body.content).not.toContain("Full conversation refinement will be available soon");
     expect(response.body.content).toContain("retrieved fact");
+  });
+
+  it("returns a user-friendly Chinese error when follow-up retrieval cannot reach Ollama", async () => {
+    const { getDb } = await import("../db/database.js");
+    const { indexTaskFileSource } = await import("../rag/index.js");
+    const taskRouter = (await import("./task.js")).default;
+    const db = getDb();
+
+    db.prepare(
+      `INSERT INTO tasks (id, title, question, status, report, sources, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "task-2",
+      "Task title",
+      "Original question",
+      "done",
+      "# Report",
+      "[]",
+      new Date().toISOString(),
+      new Date().toISOString(),
+    );
+
+    db.prepare("INSERT INTO task_files (task_id, file_id, created_at) VALUES (?, ?, ?)").run(
+      "task-2",
+      "file-2",
+      new Date().toISOString(),
+    );
+
+    await indexTaskFileSource(db, "file-2", {
+      title: "notes.md",
+      url: "",
+      content: "retrieved fact",
+    });
+
+    fetchMock.mockRejectedValueOnce(new Error("connect ECONNREFUSED 127.0.0.1:11434"));
+
+    const app = createTestApp(taskRouter);
+    const response = await request(app).post("/api/tasks/task-2/chat").send({ message: "follow-up question" });
+
+    expect(response.status).toBe(503);
+    expect(response.body.error).toContain("追问检索失败。");
+    expect(response.body.error).toContain("未连接到 Ollama embedding 服务");
   });
 
   it("returns source metadata including sourceType on task detail", async () => {

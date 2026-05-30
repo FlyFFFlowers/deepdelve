@@ -1,5 +1,3 @@
-import OpenAI from "openai";
-
 export class SimpleVectorStore {
   private entries: {
     id: string;
@@ -34,22 +32,6 @@ export class SimpleVectorStore {
   size(): number {
     return this.entries.length;
   }
-}
-
-export async function getEmbedding(
-  text: string,
-  apiKey: string,
-  baseUrl?: string,
-  model: string = "text-embedding-3-small",
-): Promise<number[]> {
-  const client = new OpenAI({ apiKey, baseURL: baseUrl || "https://api.openai.com/v1" });
-
-  const response = await client.embeddings.create({
-    model,
-    input: text.slice(0, 8000),
-  });
-
-  return response.data[0]?.embedding || [];
 }
 
 function cosineSimilarity(a: number[], b: number[]): number {

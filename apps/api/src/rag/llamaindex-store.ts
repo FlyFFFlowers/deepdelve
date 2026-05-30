@@ -30,9 +30,9 @@ export type RetrievedContext = {
 
 const CHUNK_SIZE = 512;
 const CHUNK_OVERLAP = 64;
-const EMBEDDING_DIMENSION = 64;
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_EMBED_MODEL = "nomic-embed-text";
+const OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE = "未连接到 Ollama embedding 服务，请确认本地 Ollama 已启动且嵌入模型可用。";
 
 export async function indexTaskWebSource(
   taskId: string,
@@ -225,74 +225,64 @@ function createLocalEmbedModel(): {
 async function embedText(text: string): Promise<number[]> {
   const normalized = text.trim();
   if (!normalized) {
-    return localEmbedding("");
+    return getOllamaEmbedding("");
   }
 
-  try {
-    const ollamaEmbedding = await getOllamaEmbedding(normalized);
-    if (ollamaEmbedding.length > 0) {
-      return ollamaEmbedding;
-    }
-  } catch {
-    // Fall back to deterministic local embeddings when Ollama is unavailable.
-  }
-
-  return localEmbedding(normalized);
+  return getOllamaEmbedding(normalized);
 }
 
 export async function getOllamaEmbedding(text: string): Promise<number[]> {
   const baseUrl = process.env.OLLAMA_BASE_URL || DEFAULT_OLLAMA_BASE_URL;
   const model = process.env.OLLAMA_EMBED_MODEL || DEFAULT_OLLAMA_EMBED_MODEL;
 
-  const primaryResponse = await fetch(`${baseUrl}/api/embeddings`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, prompt: text }),
-  });
+  try {
+    const primaryResponse = await fetch(`${baseUrl}/api/embeddings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, prompt: text }),
+    });
 
-  if (primaryResponse.ok) {
-    const data = await primaryResponse.json() as { embedding?: number[] };
+    if (primaryResponse.ok) {
+      const data = await primaryResponse.json() as { embedding?: number[] };
+      if (Array.isArray(data.embedding)) {
+        return data.embedding;
+      }
+    }
+
+    const secondaryResponse = await fetch(`${baseUrl}/api/embed`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, input: text }),
+    });
+
+    if (!secondaryResponse.ok) {
+      throw new Error(`Ollama embedding request failed: ${secondaryResponse.status}`);
+    }
+
+    const data = await secondaryResponse.json() as {
+      embeddings?: number[][];
+      embedding?: number[];
+    };
+
     if (Array.isArray(data.embedding)) {
       return data.embedding;
     }
+
+    if (Array.isArray(data.embeddings) && Array.isArray(data.embeddings[0])) {
+      return data.embeddings[0];
+    }
+
+    throw new Error("Ollama embedding response did not contain embeddings");
+  } catch (error) {
+    throw new Error(formatOllamaEmbeddingError(error, baseUrl, model));
   }
-
-  const secondaryResponse = await fetch(`${baseUrl}/api/embed`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, input: text }),
-  });
-
-  if (!secondaryResponse.ok) {
-    throw new Error(`Ollama embedding request failed: ${secondaryResponse.status}`);
-  }
-
-  const data = await secondaryResponse.json() as {
-    embeddings?: number[][];
-    embedding?: number[];
-  };
-
-  if (Array.isArray(data.embedding)) {
-    return data.embedding;
-  }
-
-  if (Array.isArray(data.embeddings) && Array.isArray(data.embeddings[0])) {
-    return data.embeddings[0];
-  }
-
-  throw new Error("Ollama embedding response did not contain embeddings");
 }
 
-function localEmbedding(text: string): number[] {
-  const vector = Array.from({ length: EMBEDDING_DIMENSION }, () => 0);
-
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    vector[index % EMBEDDING_DIMENSION] += code;
-    vector[(index * 7) % EMBEDDING_DIMENSION] += code / 255;
-  }
-
-  return vector;
+function formatOllamaEmbeddingError(error: unknown, baseUrl: string, model: string): string {
+  const detail = error instanceof Error && error.message.trim().length > 0
+    ? error.message
+    : "未知错误";
+  return `${OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE} 地址：${baseUrl}，模型：${model}。详情：${detail}`;
 }
 
 function normalizeQueryInput(query: unknown): string {

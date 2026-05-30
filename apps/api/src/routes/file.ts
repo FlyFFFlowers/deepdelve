@@ -57,25 +57,33 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
   }
 
   const db = getDb();
-  db.prepare(
-    `INSERT INTO files (id, filename, original_name, mime_type, size, path, content_text, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    fileId,
-    req.file.filename,
-    req.file.originalname,
-    req.file.mimetype,
-    req.file.size,
-     req.file.path,
-     contentText,
-     now,
-   );
+  try {
+    db.prepare(
+      `INSERT INTO files (id, filename, original_name, mime_type, size, path, content_text, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      fileId,
+      req.file.filename,
+      req.file.originalname,
+      req.file.mimetype,
+      req.file.size,
+      req.file.path,
+      contentText,
+      now,
+    );
 
-  await indexTaskFileSource(db, fileId, {
-    title: req.file.originalname,
-    url: "",
-    content: contentText,
-  });
+    await indexTaskFileSource(db, fileId, {
+      title: req.file.originalname,
+      url: "",
+      content: contentText,
+    });
+  } catch (error) {
+    db.prepare("DELETE FROM files WHERE id = ?").run(fileId);
+    res.status(503).json({
+      error: formatUserFacingError(error, "文件已上传，但建立检索索引失败。"),
+    });
+    return;
+  }
 
   res.status(201).json({
     id: fileId,
@@ -99,3 +107,10 @@ router.get("/:id", (req: Request, res: Response) => {
 });
 
 export default router;
+
+function formatUserFacingError(error: unknown, prefix: string): string {
+  const detail = error instanceof Error && error.message.trim().length > 0
+    ? error.message
+    : "未知错误";
+  return `${prefix}${detail}`;
+}
