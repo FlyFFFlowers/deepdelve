@@ -125,37 +125,49 @@ export async function runAgent(
               content: `Fetched ${result.url} with ${content.length} characters of content`,
             });
 
-            ctx.collectedContent.push([
-              `[Web Source]`,
-              `Title: ${result.title}`,
-              `URL: ${result.url}`,
-              `Content:`,
-              content.slice(0, 4000),
-            ].join("\n"));
-
             ctx.sources.push({
               title: result.title,
               url: result.url,
               snippet: result.snippet,
             });
 
-            try {
-              await deps.indexSource?.({
-                taskId,
-                sourceType: "web",
-                title: result.title,
-                sourceUrl: result.url,
-                content,
-              });
-              onStep?.({
-                type: "write",
-                content: `Indexed web source for retrieval: ${result.title}`,
-              });
-            } catch (error) {
-              onStep?.({
-                type: "error",
-                content: `Failed to index source for retrieval: ${result.url} (${formatErrorMessage(error)})`,
-              });
+            // 索引到向量存储，后续由 retrieveContext 统一召回
+            if (deps.indexSource) {
+              try {
+                await deps.indexSource({
+                  taskId,
+                  sourceType: "web",
+                  title: result.title,
+                  sourceUrl: result.url,
+                  content,
+                });
+                onStep?.({
+                  type: "write",
+                  content: `Indexed web source for retrieval: ${result.title}`,
+                });
+              } catch (error) {
+                onStep?.({
+                  type: "error",
+                  content: `Failed to index source for retrieval: ${result.url} (${formatErrorMessage(error)})`,
+                });
+                // 索引失败时保留原文作为 fallback
+                ctx.collectedContent.push([
+                  `[Web Source - Index Failed]`,
+                  `Title: ${result.title}`,
+                  `URL: ${result.url}`,
+                  `Content:`,
+                  content.slice(0, 4000),
+                ].join("\n"));
+              }
+            } else {
+              // 无索引能力时保留原文
+              ctx.collectedContent.push([
+                `[Web Source]`,
+                `Title: ${result.title}`,
+                `URL: ${result.url}`,
+                `Content:`,
+                content.slice(0, 4000),
+              ].join("\n"));
             }
 
             stepCount++;
@@ -191,19 +203,49 @@ export async function runAgent(
           content: `Loaded file ${file.name} with ${content.length} characters`,
         });
 
-        ctx.collectedContent.push([
-          `[File Source]`,
-          `Title: ${file.name}`,
-          `Path: ${file.path}`,
-          `Content:`,
-          content.slice(0, 4000),
-        ].join("\n"));
-
         ctx.sources.push({
           title: `[File] ${file.name}`,
           url: "",
           snippet: content.slice(0, 200),
         });
+
+        // 索引到向量存储，后续由 retrieveContext 统一召回
+        if (deps.indexSource) {
+          try {
+            await deps.indexSource({
+              taskId,
+              sourceType: "file",
+              title: file.name,
+              content,
+            });
+            onStep?.({
+              type: "write",
+              content: `Indexed file for retrieval: ${file.name}`,
+            });
+          } catch (error) {
+            onStep?.({
+              type: "error",
+              content: `Failed to index file for retrieval: ${file.name} (${formatErrorMessage(error)})`,
+            });
+            // 索引失败时保留原文作为 fallback
+            ctx.collectedContent.push([
+              `[File Source - Index Failed]`,
+              `Title: ${file.name}`,
+              `Path: ${file.path}`,
+              `Content:`,
+              content.slice(0, 4000),
+            ].join("\n"));
+          }
+        } else {
+          // 无索引能力时保留原文
+          ctx.collectedContent.push([
+            `[File Source]`,
+            `Title: ${file.name}`,
+            `Path: ${file.path}`,
+            `Content:`,
+            content.slice(0, 4000),
+          ].join("\n"));
+        }
       } catch {
         onStep?.({
           type: "error",

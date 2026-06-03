@@ -285,7 +285,7 @@ router.post("/:id/chat", async (req: Request, res: Response) => {
 router.delete("/:id", (req: Request, res: Response) => {
   const db = getDb();
   const taskFileIds = db.prepare("SELECT file_id FROM task_files WHERE task_id = ?").all(req.params.id) as { file_id: string }[];
-  deleteTaskRagArtifacts(req.params.id, taskFileIds.map((row) => row.file_id));
+  deleteTaskRagArtifacts(db, req.params.id, taskFileIds.map((row) => row.file_id));
   db.prepare("DELETE FROM task_files WHERE task_id = ?").run(req.params.id);
   db.prepare("DELETE FROM messages WHERE task_id = ?").run(req.params.id);
   db.prepare("DELETE FROM steps WHERE task_id = ?").run(req.params.id);

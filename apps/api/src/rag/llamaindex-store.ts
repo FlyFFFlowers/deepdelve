@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   Document,
   IngestionPipeline,
@@ -9,7 +10,11 @@ import {
   storageContextFromDefaults,
   type BaseEmbedding,
 } from "llamaindex";
-import { OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE } from "../../../../packages/memory/src/rag.js";
+// 与 packages/memory/src/rag.ts 中的常量保持一致
+const OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE = "未连接到 Ollama embedding 服务，请确认本地 Ollama 已启动且嵌入模型可用。";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export type IndexedSource = {
   id: string;
@@ -33,6 +38,7 @@ const CHUNK_SIZE = 512;
 const CHUNK_OVERLAP = 64;
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_EMBED_MODEL = "nomic-embed-text";
+const EMBED_CONCURRENCY = 5;
 
 export async function indexTaskWebSource(
   taskId: string,
@@ -88,15 +94,11 @@ export function deleteFileIndex(fileId: string): void {
 async function upsertSource(persistDir: string, source: IndexedSource): Promise<void> {
   ensurePersistDir(persistDir);
 
-  const previousNodeParser = safeReadSetting(() => Settings.nodeParser);
-  const previousChunkSize = Settings.chunkSize;
-  const previousChunkOverlap = Settings.chunkOverlap;
+  // 快照当前全局 Settings，避免并发任务互相覆盖
+  const snapshot = snapshotSettings();
 
   try {
-    Settings.embedModel = createLocalEmbedModel() as unknown as BaseEmbedding;
-    Settings.nodeParser = new SentenceSplitter({ chunkSize: CHUNK_SIZE, chunkOverlap: CHUNK_OVERLAP });
-    Settings.chunkSize = CHUNK_SIZE;
-    Settings.chunkOverlap = CHUNK_OVERLAP;
+    applyLocalSettings();
 
     const storageContext = await storageContextFromDefaults({ persistDir });
     const pipeline = new IngestionPipeline({
@@ -122,11 +124,7 @@ async function upsertSource(persistDir: string, source: IndexedSource): Promise<
     await index.insertNodes(nodes);
     await persistStorage(persistDir, storageContext);
   } finally {
-    if (previousNodeParser) {
-      Settings.nodeParser = previousNodeParser;
-    }
-    Settings.chunkSize = previousChunkSize;
-    Settings.chunkOverlap = previousChunkOverlap;
+    restoreSettings(snapshot);
   }
 }
 
@@ -139,11 +137,10 @@ async function retrieveFromPersistDir(
     return [];
   }
 
-  const previousNodeParser = safeReadSetting(() => Settings.nodeParser);
+  const snapshot = snapshotSettings();
 
   try {
-    Settings.embedModel = createLocalEmbedModel() as unknown as BaseEmbedding;
-    Settings.nodeParser = new SentenceSplitter({ chunkSize: CHUNK_SIZE, chunkOverlap: CHUNK_OVERLAP });
+    applyLocalSettings();
 
     const storageContext = await storageContextFromDefaults({ persistDir });
     const index = await VectorStoreIndex.init({ storageContext, nodes: [] });
@@ -180,11 +177,47 @@ async function retrieveFromPersistDir(
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
   } finally {
-    if (previousNodeParser) {
-      Settings.nodeParser = previousNodeParser;
-    }
+    restoreSettings(snapshot);
   }
 }
+
+// ─── Settings 快照与恢复 ───────────────────────────────────────────
+
+type SettingsSnapshot = {
+  embedModel: unknown;
+  nodeParser: unknown;
+  chunkSize: number | undefined;
+  chunkOverlap: number | undefined;
+};
+
+function snapshotSettings(): SettingsSnapshot {
+  return {
+    embedModel: safeReadSetting(() => Settings.embedModel),
+    nodeParser: safeReadSetting(() => Settings.nodeParser),
+    chunkSize: Settings.chunkSize,
+    chunkOverlap: Settings.chunkOverlap,
+  };
+}
+
+function applyLocalSettings(): void {
+  Settings.embedModel = createLocalEmbedModel() as unknown as BaseEmbedding;
+  Settings.nodeParser = new SentenceSplitter({ chunkSize: CHUNK_SIZE, chunkOverlap: CHUNK_OVERLAP }) as unknown as typeof Settings.nodeParser;
+  Settings.chunkSize = CHUNK_SIZE;
+  Settings.chunkOverlap = CHUNK_OVERLAP;
+}
+
+function restoreSettings(snapshot: SettingsSnapshot): void {
+  if (snapshot.embedModel !== null) {
+    Settings.embedModel = snapshot.embedModel as BaseEmbedding;
+  }
+  if (snapshot.nodeParser !== null) {
+    Settings.nodeParser = snapshot.nodeParser as typeof Settings.nodeParser;
+  }
+  Settings.chunkSize = snapshot.chunkSize;
+  Settings.chunkOverlap = snapshot.chunkOverlap;
+}
+
+// ─── 存储持久化 ────────────────────────────────────────────────────
 
 async function persistStorage(
   persistDir: string,
@@ -199,19 +232,22 @@ async function persistStorage(
   }
 }
 
+// ─── 嵌入模型 ──────────────────────────────────────────────────────
+
 function createLocalEmbedModel(): {
   (nodes: Array<{ text?: string; getContent?: () => string; embedding?: number[] | undefined }>): Promise<void>;
   getQueryEmbedding: (query: unknown) => Promise<number[]>;
 } {
   const embedModel = async (nodes: Array<{ text?: string; getContent?: () => string; embedding?: number[] | undefined }>): Promise<void> => {
-    for (const node of nodes) {
+    // 带并发控制的批量嵌入
+    await mapWithConcurrency(nodes, EMBED_CONCURRENCY, async (node) => {
       const text = typeof node.text === "string"
         ? node.text
         : typeof node.getContent === "function"
           ? node.getContent()
           : "";
       node.embedding = await embedText(text);
-    }
+    });
   };
 
   embedModel.getQueryEmbedding = async (query: unknown): Promise<number[]> => {
@@ -225,7 +261,8 @@ function createLocalEmbedModel(): {
 async function embedText(text: string): Promise<number[]> {
   const normalized = text.trim();
   if (!normalized) {
-    return getOllamaEmbedding("");
+    // 空文本返回零向量，避免调用 embedding API 产生垃圾数据
+    return new Array(64).fill(0);
   }
 
   return getOllamaEmbedding(normalized);
@@ -284,6 +321,33 @@ function formatOllamaEmbeddingError(error: unknown, baseUrl: string, model: stri
     : "未知错误";
   return `${OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE} 地址：${baseUrl}，模型：${model}。详情：${detail}`;
 }
+
+// ─── 并发控制 ──────────────────────────────────────────────────────
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+
+  async function worker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      results[index] = await fn(items[index]);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    () => worker(),
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+// ─── 工具函数 ──────────────────────────────────────────────────────
 
 function normalizeQueryInput(query: unknown): string {
   if (typeof query === "string") {
@@ -351,7 +415,7 @@ function lexicalTieBreaker(query: string, title: string, url: string, content: s
 }
 
 function extractQueryTerms(query: string): string[] {
-  const chineseTerms = query.match(/[\u4e00-\u9fff]{2,}/g) || [];
+  const chineseTerms = query.match(/[一-鿿]{2,}/g) || [];
   const latinTerms = query
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -369,7 +433,8 @@ function getFilePersistDir(fileId: string): string {
 }
 
 function getLlamaIndexRootDir(): string {
-  return process.env.LLAMAINDEX_STORE_DIR || path.join(process.cwd(), "..", "..", "data", "llamaindex");
+  // 使用 __dirname 定位，避免 process.cwd() 从不同目录启动时路径错位
+  return process.env.LLAMAINDEX_STORE_DIR || path.join(__dirname, "..", "..", "..", "..", "data", "llamaindex");
 }
 
 function ensurePersistDir(persistDir: string): void {
