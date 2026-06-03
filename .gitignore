@@ -12,3 +12,5 @@ data/llamaindex/
 data/uploads/*
 !data/uploads/.gitkeep
 **.tex
+.claude/
+CLAUDE.md
