@@ -5,7 +5,7 @@ allowBuilds:
   better-sqlite3: true
   esbuild: true
   sharp: true
-  tree-sitter: set this to true or false
+  tree-sitter: false
   unrs-resolver: true
 onlyBuiltDependencies:
   - better-sqlite3

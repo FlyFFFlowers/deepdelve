@@ -9,6 +9,7 @@ import {
   storageContextFromDefaults,
   type BaseEmbedding,
 } from "llamaindex";
+import { OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE } from "../../../../packages/memory/src/rag.js";
 
 export type IndexedSource = {
   id: string;
@@ -32,7 +33,6 @@ const CHUNK_SIZE = 512;
 const CHUNK_OVERLAP = 64;
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_EMBED_MODEL = "nomic-embed-text";
-const OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE = "未连接到 Ollama embedding 服务，请确认本地 Ollama 已启动且嵌入模型可用。";
 
 export async function indexTaskWebSource(
   taskId: string,

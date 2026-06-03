@@ -6,6 +6,9 @@ import { type KnowledgeChunkRecord, listKnowledgeChunksByTask } from "./knowledg
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_EMBED_MODEL = "nomic-embed-text";
 
+/** Ollama embedding 服务不可用时的统一错误前缀，与 apps/api/src/rag/llamaindex-store.ts 保持一致。 */
+export const OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE = "未连接到 Ollama embedding 服务，请确认本地 Ollama 已启动且嵌入模型可用。";
+
 export type BuildKnowledgeChunksInput = {
   taskId?: string | null;
   fileId?: string | null;
@@ -153,7 +156,7 @@ async function defaultEmbed(text: string): Promise<number[]> {
     const detail = error instanceof Error && error.message.trim().length > 0
       ? error.message
       : "未知错误";
-    throw new Error(`未连接到 Ollama embedding 服务，请确认本地 Ollama 已启动且嵌入模型可用。地址：${baseUrl}，模型：${model}。详情：${detail}`);
+    throw new Error(`${OLLAMA_EMBEDDING_UNAVAILABLE_MESSAGE} 地址：${baseUrl}，模型：${model}。详情：${detail}`);
   }
 }
 

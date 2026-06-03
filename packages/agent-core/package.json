@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@deepdelve/tools": "workspace:*",
-    "openai": "^4.70.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {

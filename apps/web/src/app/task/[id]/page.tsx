@@ -110,8 +110,8 @@ export default function TaskDetailPage() {
         msg,
       ]);
       setChatInput("");
-    } catch {
-      // ignore
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.api.failSendMessage);
     }
   };
 

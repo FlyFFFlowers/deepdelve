@@ -29,7 +29,7 @@
 - 只改前端时，优先跑 `pnpm --filter web typecheck` 和 `pnpm --filter web lint`。
 - 改共享包时，用定向检查，例如 `pnpm --filter @deepdelve/agent-core typecheck` 或对应包名。
 - `turbo.json` 里 `lint`、`typecheck`、`test` 都依赖 `^build`，所以根目录校验可能会先构建上游包。
-- 当前仓库里没有已提交的 `*.test.*` 或 `*.spec.*` 文件，虽然多个包暴露了 `vitest run` 脚本；不要默认以为现有逻辑有测试覆盖。
+- 当前仓库已有 11 个 `*.test.ts` 文件，覆盖 schema、切块、存储、检索、上传、任务路由、Agent 主流程等场景，但仍需保持测试先行的习惯。
 
 ## 提交约束
 - commit 信息必须使用中文。
@@ -38,7 +38,7 @@
 ## 重要架构事实
 - 任务进度推送走的是 `GET /api/tasks/:id/stream` 的 SSE，不是 WebSocket。
 - 任务状态、聊天记录、文件元数据、报告内容都持久化在 SQLite，表结构是在 `apps/api/src/db/database.ts` 里直接创建的。
-- 追问接口在 `apps/api/src/routes/task.ts` 里仍然是占位实现：会存用户消息，但助手回复是固定文案。
+- 追问接口在 `apps/api/src/routes/task.ts` 里已接入统一 RAG 检索链路：会通过 `retrieveTaskContext` 召回任务上下文，再调用 `writeFollowUpAnswer` 生成有依据的回复。
 - API 在返回 `201` 之后会在进程内直接启动 `runAgent(...)`，当前没有独立 worker 或外部任务队列。
 
 ## 需要谨慎对待的文档
