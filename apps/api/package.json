@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@deepdelve/agent-core": "workspace:*",
-    "@deepdelve/memory": "workspace:*",
     "@deepdelve/prompts": "workspace:*",
     "@deepdelve/tools": "workspace:*",
     "better-sqlite3": "^11.0.0",

@@ -41,17 +41,9 @@ export async function retrieveTaskContext(
   return retrieveTaskContextFromStore(taskId, taskFileIds.map((row) => row.file_id), query, topK);
 }
 
-export function deleteTaskRagArtifacts(db: Database.Database, taskId: string, fileIds: string[] = []): void {
-  // 清理 LlamaIndex 文件索引
+export function deleteTaskRagArtifacts(taskId: string, fileIds: string[] = []): void {
   deleteTaskIndex(taskId);
   for (const fileId of fileIds) {
     deleteFileIndex(fileId);
-  }
-
-  // 清理 SQLite 知识块（如果表存在）
-  try {
-    db.prepare("DELETE FROM knowledge_chunks WHERE task_id = ?").run(taskId);
-  } catch {
-    // knowledge_chunks 表可能尚未创建，忽略
   }
 }

@@ -26,9 +26,6 @@ importers:
       '@deepdelve/agent-core':
         specifier: workspace:*
         version: link:../../packages/agent-core
-      '@deepdelve/memory':
-        specifier: workspace:*
-        version: link:../../packages/memory
       '@deepdelve/prompts':
         specifier: workspace:*
         version: link:../../packages/prompts
@@ -145,20 +142,7 @@ importers:
         version: 2.1.9(@types/node@24.12.4)(lightningcss@1.32.0)
 
   packages/memory:
-    dependencies:
-      '@deepdelve/agent-core':
-        specifier: workspace:*
-        version: link:../agent-core
-      better-sqlite3:
-        specifier: ^11.0.0
-        version: 11.10.0
-      zod:
-        specifier: ^3.23.0
-        version: 3.25.76
     devDependencies:
-      '@types/better-sqlite3':
-        specifier: ^7.6.0
-        version: 7.6.13
       typescript:
         specifier: ^5.6.0
         version: 5.9.3
